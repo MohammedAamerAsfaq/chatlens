@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     'apps.clientpulse',
     'apps.integrations',
     'apps.apiconsumer',
+    'apps.channel_accounts',
 ]
 
 MIDDLEWARE = [
@@ -172,6 +173,27 @@ WORKER_MEDIA_PATH = os.getenv('WORKER_MEDIA_PATH', str(BASE_DIR / 'whatsapp-work
 # --- Internal API Token (Node.js worker authentication) ---
 INTERNAL_API_TOKEN = os.getenv('INTERNAL_API_TOKEN', 'change-me-internal-token')
 WHATSAPP_CAPACITY_MAX_AGE_SECONDS = int(os.getenv('WHATSAPP_CAPACITY_MAX_AGE_SECONDS', '300'))
+
+# --- Telegram / email account connections (apps/channel_accounts) ---
+# Fernet key that encrypts stored channel secrets (mailbox passwords, OAuth refresh tokens,
+# Telegram sessions and bot tokens). Generate with:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# Without it, connecting a Telegram or email account fails loudly instead of storing plaintext.
+CHANNEL_SECRETS_KEY = os.getenv('CHANNEL_SECRETS_KEY', '')
+# Telegram app credentials from my.telegram.org - needed only for personal-account logins.
+TELEGRAM_API_ID = os.getenv('TELEGRAM_API_ID', '')
+TELEGRAM_API_HASH = os.getenv('TELEGRAM_API_HASH', '')
+# OAuth apps for "Sign in with Google / Microsoft" mailboxes. Redirect URIs to register:
+#   <PUBLIC_BASE_URL>/api/email-accounts/oauth/gmail/callback/
+#   <PUBLIC_BASE_URL>/api/email-accounts/oauth/microsoft/callback/
+GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID', '')
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv('GOOGLE_OAUTH_CLIENT_SECRET', '')
+MS_OAUTH_CLIENT_ID = os.getenv('MS_OAUTH_CLIENT_ID', '')
+MS_OAUTH_CLIENT_SECRET = os.getenv('MS_OAUTH_CLIENT_SECRET', '')
+MS_OAUTH_TENANT = os.getenv('MS_OAUTH_TENANT', 'common')
+# Public origin of this server, used to build OAuth redirect URIs (e.g. https://app.example.com).
+# Empty means "use the host of the incoming request".
+PUBLIC_BASE_URL = os.getenv('PUBLIC_BASE_URL', '').rstrip('/')
 
 # --- Embeddings ---
 EMBEDDING_DIMENSIONS = 512  # voyage-3-lite fixed output size

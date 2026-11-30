@@ -59,7 +59,7 @@ from apps.tenancy.services.ownership import active_owner_count, is_owner
 from apps.tenancy.services.permission_catalog import OWNER_ROLE_KEY
 from apps.tenancy.services.role_seed import assign_role
 from apps.tenancy.services.user_admin import check_password_strength
-from apps.tenancy.services.provider_service import ProviderService
+from apps.tenancy.services.account_binding import bind_communication_account
 from apps.tenancy.ui_preferences import (
     INSPINIA_OPTIONS,
     normalize_inspinia_config,
@@ -356,43 +356,19 @@ class WhatsAppAccountViewSet(viewsets.ModelViewSet):
                 )
                 return
 
-            provider = ProviderService().default_provider_for_channel('whatsapp')
-            comm_account = CommunicationAccount.objects.create(
-                company=company,
-                provider=provider,
-                channel='whatsapp',
+            comm_account, endpoint = bind_communication_account(
+                company=company, owner=owner, channel='whatsapp',
                 name=account.display_name or account.phone_number or f'WhatsApp Account #{account.pk}',
                 is_active=account.is_active,
                 external_account_id=f'whatsapp-account:{account.pk}',
+                endpoint_type=AccountEndpoint.TYPE_PHONE, endpoint_value=account.phone_number,
             )
             account.communication_account = comm_account
             update_fields = ['communication_account']
-            if account.phone_number:
-                endpoint = AccountEndpoint.objects.create(
-                    communication_account=comm_account,
-                    endpoint_type=AccountEndpoint.TYPE_PHONE,
-                    value=account.phone_number,
-                    is_primary=True,
-                    is_active=account.is_active,
-                    metadata={'source': 'api_account_create'},
-                )
+            if endpoint:
                 account.primary_endpoint = endpoint
                 update_fields.append('primary_endpoint')
             account.save(update_fields=update_fields)
-            membership = CompanyMembership.objects.filter(
-                company=company, user=owner, is_active=True,
-            ).first()
-            if membership:
-                CommunicationAccountAssignment.objects.update_or_create(
-                    company=company,
-                    communication_account=comm_account,
-                    membership=membership,
-                    defaults={
-                        'access_level': CommunicationAccountAssignment.ACCESS_OWNER,
-                        'is_active': True,
-                        'assigned_by': owner,
-                    },
-                )
 
 
     def destroy(self, request, *args, **kwargs):

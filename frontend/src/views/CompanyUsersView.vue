@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth'
 const users = ref([])
 const roles = ref([])
 const communicationAccounts = ref([])
+const channelLabels = { whatsapp: 'WhatsApp', telegram: 'Telegram', gmail: 'Gmail', exchange: 'Microsoft 365', imap: 'Email (IMAP)' }
 const roleDrafts = reactive({})
 const accountDrafts = reactive({})
 const loading = ref(true)
@@ -199,7 +200,7 @@ onMounted(load)
                   @change="toggleAccount(user.id, account.id)"
                 />
                 <span>{{ account.display_name || account.name }}</span>
-                <small>{{ account.phone_number || account.channel }}{{ ownsAccount(user, account) ? ' · owner' : '' }}</small>
+                <small>{{ [channelLabels[account.channel] || account.channel, account.identity || account.phone_number].filter(Boolean).join(' · ') }}{{ ownsAccount(user, account) ? ' · owner' : '' }}</small>
               </label>
             </template>
             <p v-else class="empty-accounts">No communication accounts are configured.</p>

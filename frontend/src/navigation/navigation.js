@@ -1,8 +1,11 @@
 export const primaryNavigation = [
   {
-    id: 'conversations', label: 'Inbox', to: '/conversations', routes: ['conversations'],
+    id: 'conversations', label: 'Inbox', to: '/conversations',
+    routes: ['conversations', 'inbox-telegram', 'inbox-email'],
     children: [
       { label: 'WhatsApp', to: '/conversations', route: 'conversations' },
+      { label: 'Telegram', to: '/inbox/telegram', route: 'inbox-telegram', permission: 'conversations.accounts.view' },
+      { label: 'Email', to: '/inbox/email', route: 'inbox-email', permission: 'conversations.accounts.view' },
     ],
   },
   {

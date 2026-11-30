@@ -5,6 +5,10 @@ import { resolveRouterBase } from './base'
 import LoginView           from '../views/LoginView.vue'
 import SessionView          from '../views/SessionView.vue'
 import ConversationsView    from '../views/ConversationsView.vue'
+import TelegramAccountsView from '../views/TelegramAccountsView.vue'
+import TelegramConnectView  from '../views/TelegramConnectView.vue'
+import EmailAccountsView    from '../views/EmailAccountsView.vue'
+import EmailConnectView     from '../views/EmailConnectView.vue'
 import ActivityView         from '../views/ActivityView.vue'
 import StorageView          from '../views/StorageView.vue'
 import MessageLogsView      from '../views/MessageLogsView.vue'
@@ -82,6 +86,11 @@ const router = createRouter({
     { path: '/login', name: 'login', component: LoginView, meta: { public: true, title: 'Login' } },
     { path: '/', name: 'sessions', component: SessionView, meta: { title: 'Sessions' } },
     { path: '/conversations', name: 'conversations', component: ConversationsView, meta: { title: 'WhatsApp Inbox' } },
+    { path: '/inbox/telegram', name: 'inbox-telegram', component: TelegramAccountsView, meta: { title: 'Telegram', permission: 'conversations.accounts.view' } },
+    { path: '/inbox/telegram/connect', name: 'inbox-telegram-connect', component: TelegramConnectView, meta: { title: 'Connect Telegram', permission: 'conversations.accounts.manage', navRoute: 'inbox-telegram' } },
+    { path: '/inbox/telegram/connect/:id(\d+)', name: 'inbox-telegram-resume', component: TelegramConnectView, meta: { title: 'Connect Telegram', permission: 'conversations.accounts.manage', navRoute: 'inbox-telegram' } },
+    { path: '/inbox/email', name: 'inbox-email', component: EmailAccountsView, meta: { title: 'Email', permission: 'conversations.accounts.view' } },
+    { path: '/inbox/email/connect', name: 'inbox-email-connect', component: EmailConnectView, meta: { title: 'Connect Email', permission: 'conversations.accounts.manage', navRoute: 'inbox-email' } },
     { path: '/activity', name: 'activity', component: ActivityView, meta: { title: 'Activity' } },
     { path: '/storage', name: 'storage', component: StorageView, meta: { title: 'Storage' } },
     { path: '/integrations', name: 'integrations', component: IntegrationsView, meta: { title: 'Integrations', permission: 'integrations.connections.view' } },

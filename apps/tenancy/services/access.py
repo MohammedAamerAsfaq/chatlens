@@ -111,7 +111,10 @@ def company_for_message(message):
     return company_for_whatsapp_account(getattr(message, 'account', None))
 
 
-def visible_accounts_queryset(user, qs: QuerySet | None = None) -> QuerySet:
+def visible_accounts_queryset(
+    user, qs: QuerySet | None = None, permission_code: str = 'conversations.accounts.view',
+) -> QuerySet:
+    """Channel accounts (any model with a `communication_account`) this user may act on."""
     qs = qs if qs is not None else WhatsAppAccount.objects.all()
     active_company = default_company_for_user(user)
     if active_company is None:
@@ -119,7 +122,7 @@ def visible_accounts_queryset(user, qs: QuerySet | None = None) -> QuerySet:
 
     from apps.tenancy.services.authorization import permission_scope
 
-    scope = permission_scope(user, 'conversations.accounts.view', active_company)
+    scope = permission_scope(user, permission_code, active_company)
     company_qs = qs.filter(communication_account__company=active_company)
     if scope == 'all':
         return company_qs.distinct()

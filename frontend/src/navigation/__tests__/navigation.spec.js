@@ -50,6 +50,14 @@ describe('permission-gated navigation', () => {
     expect(shown.map(item => item.route)).toContain('ai-providers')
   })
 
+  it('lists Telegram and Email under Inbox, below WhatsApp, for people who can see accounts', () => {
+    const inbox = primaryNavigation.find(item => item.id === 'conversations')
+    expect(inbox.children.map(item => item.label)).toEqual(['WhatsApp', 'Telegram', 'Email'])
+    expect(inbox.routes).toEqual(expect.arrayContaining(['inbox-telegram', 'inbox-email']))
+    const without = inbox.children.filter(item => navigationItemVisible(item, ALL_BUT('conversations.accounts.view'))).map(item => item.label)
+    expect(without).toEqual(['WhatsApp'])
+  })
+
   it('shows AI Operations only with settings.company.manage', () => {
     expect(logsNavigation.filter(item => navigationItemVisible(item, ALL_BUT('settings.company.manage'))).map(item => item.route)).not.toContain('ai-operations')
     expect(logsNavigation.filter(item => navigationItemVisible(item, grantedContext(['settings.company.manage']))).map(item => item.route)).toContain('ai-operations')

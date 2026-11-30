@@ -182,10 +182,17 @@ def company_communication_accounts_view(request):
         return denied
     accounts = CommunicationAccount.objects.filter(company=company).select_related(
         'provider', 'whatsapp_account', 'whatsapp_account__owner',
-    ).order_by('name', 'id')
+    ).prefetch_related('endpoints', 'user_assignments__membership').order_by('name', 'id')
     rows = []
     for account in accounts:
         whatsapp = getattr(account, 'whatsapp_account', None)
+        # Telegram and email accounts have no WhatsApp row: their identity is the primary
+        # endpoint (email address or @handle) and their owner is the owner assignment.
+        endpoint = next((item for item in account.endpoints.all() if item.is_primary and item.is_active), None)
+        owner_assignment = next((
+            item for item in account.user_assignments.all()
+            if item.is_active and item.access_level == CommunicationAccountAssignment.ACCESS_OWNER
+        ), None)
         rows.append({
             'id': account.pk,
             'name': account.name,
@@ -193,9 +200,12 @@ def company_communication_accounts_view(request):
             'is_active': account.is_active,
             'provider': account.provider.name,
             'whatsapp_account_id': whatsapp.pk if whatsapp else None,
-            'display_name': whatsapp.display_name if whatsapp else '',
+            'display_name': (whatsapp.display_name if whatsapp else '') or account.name,
             'phone_number': whatsapp.phone_number if whatsapp else '',
-            'owner_user_id': whatsapp.owner_id if whatsapp else None,
+            'identity': (whatsapp.phone_number if whatsapp else '') or (endpoint.value if endpoint else ''),
+            'owner_user_id': whatsapp.owner_id if whatsapp else (
+                owner_assignment.membership.user_id if owner_assignment else None
+            ),
         })
     return Response(rows)
 
@@ -231,9 +241,14 @@ def company_user_communication_accounts_view(request, membership_id):
     if company_ids != requested_ids:
         return Response({'detail': 'One or more accounts were not found.'}, status=status.HTTP_400_BAD_REQUEST)
 
+    # Owners keep their accounts: WhatsApp accounts record the owner on the account itself,
+    # other channels (Telegram, email) only through the owner assignment made at connection.
     owner_ids = set(CommunicationAccount.objects.filter(
         company=company, whatsapp_account__owner_id=membership.user_id,
-    ).values_list('pk', flat=True))
+    ).values_list('pk', flat=True)) | set(CommunicationAccountAssignment.objects.filter(
+        company=company, membership=membership, is_active=True,
+        access_level=CommunicationAccountAssignment.ACCESS_OWNER,
+    ).values_list('communication_account_id', flat=True))
     selected_ids = requested_ids | owner_ids
     before = _membership_payload(membership)
     CommunicationAccountAssignment.objects.filter(

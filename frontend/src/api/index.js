@@ -605,6 +605,30 @@ export const apiConsumerApi = {
   revoke: (id)   => http.post(`/apiconsumer/keys/${id}/revoke/`),
 }
 
+export const telegramAccountsApi = {
+  options: () => http.get('/telegram-accounts/options/'),
+  list: () => http.get('/telegram-accounts/'),
+  get: (id) => http.get(`/telegram-accounts/${id}/`),
+  connectBot: (data) => http.post('/telegram-accounts/', { connection_type: 'bot', ...data }, { timeout: 30000 }),
+  startLogin: (data) => http.post('/telegram-accounts/', { connection_type: 'user', ...data }, { timeout: 30000 }),
+  submitCode: (id, code) => http.post(`/telegram-accounts/${id}/code/`, { code }, { timeout: 30000 }),
+  resendCode: (id) => http.post(`/telegram-accounts/${id}/resend-code/`, {}, { timeout: 30000 }),
+  submitPassword: (id, password) => http.post(`/telegram-accounts/${id}/password/`, { password }, { timeout: 30000 }),
+  test: (id) => http.post(`/telegram-accounts/${id}/test/`, {}, { timeout: 30000 }),
+  update: (id, data) => http.patch(`/telegram-accounts/${id}/`, data),
+  remove: (id) => http.delete(`/telegram-accounts/${id}/`, { timeout: 30000 }),
+}
+
+export const emailAccountsApi = {
+  options: () => http.get('/email-accounts/options/'),
+  list: () => http.get('/email-accounts/'),
+  connectImap: (data) => http.post('/email-accounts/', data, { timeout: 60000 }),
+  startOAuth: (provider, name) => http.post('/email-accounts/oauth/start/', { provider, name }),
+  test: (id) => http.post(`/email-accounts/${id}/test/`, {}, { timeout: 60000 }),
+  update: (id, data) => http.patch(`/email-accounts/${id}/`, data),
+  remove: (id) => http.delete(`/email-accounts/${id}/`, { timeout: 30000 }),
+}
+
 export const kiwiRoutersApi = {
   list: () => http.get('/kiwi-routers/'),
   create: (data) => http.post('/kiwi-routers/', data),
