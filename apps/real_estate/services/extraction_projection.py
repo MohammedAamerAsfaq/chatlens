@@ -59,8 +59,8 @@ def _project_requirement(opportunity, payload, parsed, settings):
         'bedrooms_max': _decimal(payload.get('bedrooms_max') or payload.get('bedrooms')),
         'bathrooms_min': _decimal(payload.get('bathrooms_min') or payload.get('bathrooms')),
         'bathrooms_max': _decimal(payload.get('bathrooms_max') or payload.get('bathrooms')),
-        'area_min': _decimal(payload.get('area_min') or area.get('min')),
-        'area_max': _decimal(payload.get('area_max') or area.get('max')),
+        'area_min': _decimal(payload.get('area_min') or area.get('min') or _single_area(payload)),
+        'area_max': _decimal(payload.get('area_max') or area.get('max') or _single_area(payload)),
         'area_unit': _choice(payload.get('area_unit') or area.get('unit'), set(AreaUnit.values), settings.default_area_unit),
         'budget_min': _decimal(payload.get('budget_min') or budget.get('min')),
         'budget_max': _decimal(payload.get('budget_max') or budget.get('max')),
@@ -70,7 +70,8 @@ def _project_requirement(opportunity, payload, parsed, settings):
         'required_amenities': _list(payload.get('required_amenities')),
         'preferred_amenities': _list(payload.get('preferred_amenities') or payload.get('amenities')),
         'free_form_constraints': str(
-            payload.get('free_form_constraints') or payload.get('constraints') or ''
+            payload.get('free_form_constraints') or payload.get('constraints')
+            or payload.get('description') or ''
         ),
         'extraction_confidence': _decimal(parsed.get('confidence')),
         'raw_extraction': payload,
@@ -140,6 +141,12 @@ def _candidate_area(payload):
     if isinstance(area, dict):
         return area.get('value') or area.get('min')
     return area or payload.get('area_min')
+
+
+def _single_area(payload):
+    """A wanted property with one stated size ("area": 1200) uses it as both bounds."""
+    area = payload.get('area')
+    return None if isinstance(area, dict) else area
 
 
 def _list(value):

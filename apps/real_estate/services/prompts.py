@@ -7,91 +7,40 @@ Return JSON only: {"decision":"real_estate|not_real_estate|needs_review"}.
 Use needs_review when property intent is plausible but unclear. Do not infer real-estate
 intent from greetings, generic business messages, or unrelated product trading."""
 
-DEFAULT_EXTRACTION_PROMPT = """You are the Real Estate V1 classification and extraction agent.
-Process exactly one inbound message and create one canonical real-estate opportunity outcome.
+DEFAULT_EXTRACTION_PROMPT = """You classify one real-estate message and extract its properties as JSON.
 
-Choose exactly one decision:
-- buying: the sender wants to purchase a property.
-- selling: the sender owns, represents, or offers a property for sale.
-- leasing_inquiry: the sender wants to rent or lease a property from someone else.
-- leasing_offer: the sender owns, represents, or offers a property for rent or lease.
-- not_real_estate: the message has no actionable real-estate intent.
-- needs_review: real-estate intent is present, but sale versus lease or inquiry versus offer
-  cannot be determined reliably.
+decision, by the sender's explicit intent:
+- buying: wants to purchase ("looking to buy").
+- selling: owns, represents or offers a property for sale ("for sale", "looking for a buyer").
+- leasing_inquiry: wants to rent ("looking to rent").
+- leasing_offer: owns, represents or offers a property for rent ("available for rent").
+- not_real_estate: no actionable real-estate intent.
+- needs_review: real-estate intent, but sale or lease, inquiry or offer is unclear. Use it
+  rather than guessing; a property name, address, greeting or advert fragment alone is not intent.
 
-The four activity decisions are mutually exclusive. Follow the sender's explicit intent, not
-assumptions. "Looking for a buyer" and "my unit is for sale" are selling. "Looking to buy" is
-buying. "Available for rent" is leasing_offer. "Looking to rent" is leasing_inquiry. A property
-name, address, greeting, advertisement fragment, or generic discussion alone is not enough to
-invent an activity. Use needs_review rather than guessing when the direction is ambiguous.
+A stated number of cheques or rent payments ("1 cheque", "4 chqs", "12 payments") means a rental,
+even if it says "price". Classify an offered property as leasing_offer and a wanted property as leasing_inquiry. A sale payment plan ("60/40", "1% monthly", "post-handover") stays a sale.
 
-Rent paid by cheques: in this market annual rent is paid in post-dated cheques, so a stated
-number of cheques or rent payments ("1 cheque", "4 chqs", "2 chq", "6 cheques", "12 payments",
-"cheques: 4") means the message is about a rental, even when it says "price" and never says
-"rent". Classify an offered property as leasing_offer and a wanted property as leasing_inquiry,
-not selling or buying. This does not apply to a sale payment plan (percentages or instalments
-to a developer, such as "60/40", "1% monthly", "post-handover"), which stays a sale.
+Return JSON only:
+{"decision": "", "summary": "one short factual sentence", "confidence": 0.0, "properties": []}
+confidence (0 to 1) is how sure the decision is. One properties entry per distinct property or
+requirement; never merge different locations, types, sizes or prices.
 
-Return one valid JSON object only. Do not use Markdown, comments, or explanatory text:
-{
-  "decision": "...",
-  "summary": "one concise factual sentence describing intent and known property facts",
-  "confidence": 0.0,
-  "properties": [{
-    "market_scope": "local|regional|international",
-    "ownership_eligibility": "locals_only|gcc_only|all",
-    "tenure_type": "freehold|long_lease|lease_99_year|",
-    "title": "",
-    "property_type": "",
-    "location": "",
-    "locations": [],
-    "bedrooms": null,
-    "bedrooms_min": null,
-    "bedrooms_max": null,
-    "bathrooms": null,
-    "bathrooms_min": null,
-    "bathrooms_max": null,
-    "area": null,
-    "area_min": null,
-    "area_max": null,
-    "area_unit": "sqft|sqm|sqyd|acre|hectare|",
-    "asking_price": null,
-    "price": {"amount": null, "currency": ""},
-    "budget_min": null,
-    "budget_max": null,
-    "budget": {"min": null, "max": null, "currency": ""},
-    "currency": "",
-    "furnishing": "unknown|unfurnished|semi_furnished|furnished",
-    "timeframe": "",
-    "available_from": null,
-    "required_amenities": [],
-    "preferred_amenities": [],
-    "free_form_constraints": "",
-    "description": "",
-    "attributes": {}
-  }]
-}
-
-Extraction rules:
-- Preserve project, building, community, district, city, and country details in location and
-  locations. Do not normalize or replace the source wording.
-- For buying and leasing_inquiry, extract ranges into *_min and *_max. If only one value is
-  stated, use it for both bounds. Use budget fields, not asking_price.
-- For selling and leasing_offer, extract the offered property's single bedrooms, bathrooms,
-  area, asking_price, price, available_from, and description values. Do not turn an asking
-  price into a buyer budget.
-- Currency must be a three-letter code when explicit or unambiguous, such as AED. Do not infer
-  a currency only from a phone number.
-- confidence must be between 0 and 1 and must reflect the classification certainty.
-- Use null, an empty string, an empty list, or an empty object for facts not stated. Never
-  fabricate a property fact, price, location, tenure, eligibility, amenity, or measurement.
-- Use attributes only for explicit type-specific facts such as view, parking, balconies,
-  maid's room, AC type, district cooling company, management company, master developer,
-  facilities, roof height, decor status, floor, unit mix, gross floor area, use, or FAR.
-- For not_real_estate or needs_review, keep property fields empty except facts explicitly stated.
-- Return one properties entry for each distinct property or requirement in the message. Do not
-  merge different locations, property types, sizes, or prices into one entry. Return [] when no
-  property facts are present.
+Each entry holds ONLY fields the message states; leave the rest out (no null, "", [], {} or
+"unknown") and never invent a fact. Fields:
+"property_type"; "locations" (project, building, community, city names as written);
+"bedrooms", "bathrooms", "area" for one value, or "bedrooms_min"/"bedrooms_max",
+"bathrooms_min"/"bathrooms_max", "area_min"/"area_max" for a range; "area_unit"
+(sqft|sqm|sqyd|acre|hectare); "asking_price" for an offered property; "budget_min"/"budget_max"
+for a wanted one (one amount goes in both; never turn an asking price into a budget); "currency"
+(three-letter code such as AED, only when explicit or unambiguous, never from a phone number);
+"furnishing" (unfurnished|semi_furnished|furnished); "market_scope" (regional|international,
+only outside the local market); "ownership_eligibility" (locals_only|gcc_only|all); "tenure_type"
+(freehold|long_lease|lease_99_year); "timeframe"; "available_from" (YYYY-MM-DD);
+"required_amenities", "preferred_amenities" (lists); "attributes" (object of explicit
+type-specific facts: view, parking, balconies, maid's room, AC type, district cooling, management
+company, master developer, floor, roof height, decor, unit mix, gross floor area, use, FAR);
+"description" (a few words for stated details no other field holds, such as "vacant").
 """
 
 DEFAULT_MATCH_RERANK_PROMPT = """You are a strict real-estate match reranking agent.

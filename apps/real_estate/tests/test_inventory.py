@@ -134,6 +134,44 @@ class RealEstateInventoryTests(TestCase):
         self.assertEqual(item.item_kind, OpportunityItem.KIND_DEMAND)
         self.assertEqual(item.legacy_requirement, projected)
 
+    def test_compact_extraction_with_only_stated_fields_projects_fully(self):
+        # The extraction prompt asks for stated fields only: one value as "bedrooms"/"area",
+        # no empty placeholders, no price/budget objects, no singular "location".
+        wanted = self.opportunity(ActivityType.BUYING)
+        requirement = project_extraction(wanted, {
+            'confidence': 0.9,
+            'properties': [{
+                'property_type': 'villa', 'locations': ['Arabian Ranches'], 'bedrooms': 4,
+                'area': 3000, 'area_unit': 'sqft', 'budget_min': 5000000, 'budget_max': 5000000,
+                'currency': 'AED', 'description': 'single row',
+            }],
+        })
+        self.assertEqual((requirement.bedrooms_min, requirement.bedrooms_max), (4, 4))
+        self.assertEqual((requirement.area_min, requirement.area_max), (3000, 3000))
+        self.assertEqual(requirement.budget_max, 5000000)
+        self.assertEqual(requirement.free_form_constraints, 'single row')
+        item = wanted.items.get()
+        self.assertEqual(item.location_raw, 'Arabian Ranches')
+        self.assertEqual((item.bedrooms_min, item.bedrooms_max), (4, 4))
+        self.assertEqual((item.area_min, item.area_max), (3000, 3000))
+        self.assertEqual((item.amount_min, item.amount_max), (5000000, 5000000))
+        self.assertEqual(item.furnishing, 'unknown')
+
+        offered = self.opportunity(ActivityType.SELLING)
+        candidate = project_extraction(offered, {
+            'summary': 'Vacant 4-bed villa in The Valley Nara for 3.3M.',
+            'properties': [{
+                'property_type': 'villa', 'locations': ['The Valley', 'Nara'], 'bedrooms': 4,
+                'area': 2285, 'area_unit': 'sqft', 'asking_price': 3300000, 'description': 'vacant',
+            }],
+        })
+        self.assertEqual(candidate.title, 'Vacant 4-bed villa in The Valley Nara for 3.3M.')
+        self.assertEqual(candidate.location_raw, 'The Valley')
+        self.assertEqual((candidate.bedrooms, candidate.area, candidate.asking_price), (4, 2285, 3300000))
+        item = offered.items.get()
+        self.assertEqual(item.locations, ['The Valley', 'Nara'])
+        self.assertEqual((item.amount_min, item.amount_max), (3300000, 3300000))
+
     def test_multiple_extracted_properties_create_separate_opportunity_items(self):
         opportunity = self.opportunity(ActivityType.BUYING)
 

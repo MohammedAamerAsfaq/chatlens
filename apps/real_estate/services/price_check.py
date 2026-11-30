@@ -19,13 +19,10 @@ from apps.real_estate.models import MarketPriceReference, RealEstateSettings
 WEB_SEARCH_RESULTS = 3
 MAX_TABLE_ROWS = 300
 
-_RULE = """Sale price check. Use it only when the message does not plainly say whether the property
-is for sale or for rent. Compare any stated amount with the typical sale price for that property
-type, size and area {source}. An amount far below that sale price - roughly a tenth of it or
-less, the size of a year's rent - is a rent: classify an offered property as leasing_offer and a
-wanted property as leasing_inquiry, not selling or buying. An explicit sale or rent statement
-always decides over this check. If you cannot establish a typical sale price for that area and
-property type{fallback}, do not use this check."""
+_RULE = """Sale price check, only when the message does not say sale or rent: compare the amount with
+the typical sale price for that property type, size and area {source}. An amount about a tenth of
+that or less is a year's rent, so use leasing_offer or leasing_inquiry. Skip this check when you
+cannot establish a typical sale price{fallback}."""
 
 
 def price_check_for(company):
