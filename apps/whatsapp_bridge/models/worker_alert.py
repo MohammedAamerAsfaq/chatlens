@@ -29,6 +29,7 @@ class WorkerAlert(models.Model):
         ('uncaught_exception',     'Uncaught exception in a worker event handler'),
         ('connection_refused',     'WhatsApp keeps refusing the connection'),
         ('silent_session',         'Connected but receiving nothing; reconnected'),
+        ('offline_catchup_stalled', 'WhatsApp stopped sending the offline backlog'),
         ('other',                  'Other'),
     ]
     SEVERITY_CHOICES = [

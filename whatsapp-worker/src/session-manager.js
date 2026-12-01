@@ -18,6 +18,7 @@ const {
 const { OutboundMessageSender } = require('./outbound/message-sender');
 const { fetchGroupMetadata, fetchParticipatingGroups } = require('./outbound/group-metadata');
 const { normalizeReceiptStatus } = require('./outbound/receipt-status');
+const { OfflineCatchUp } = require('./offline-catchup');
 
 const SESSION_STATUS = {
   STARTING:      'starting',
@@ -370,6 +371,42 @@ class SessionManager {
       return false;
     }
     return true;
+  }
+
+  // Keeps asking WhatsApp for the rest of the offline backlog after a connect (Baileys
+  // asks for one batch only) — see offline-catchup.js for the pacing and its limits.
+  _attachOfflineCatchUp(sessionId, sock) {
+    const session = this.sessions.get(sessionId);
+    if (!session || !sock?.ws?.on || typeof sock.sendNode !== 'function') return null;
+    session.offlineCatchUp?.dispose();
+    const catchUp = new OfflineCatchUp({
+      sessionId,
+      logger: this.logger,
+      sendBatchRequest: count => sock.sendNode({
+        tag: 'ib', attrs: {}, content: [{ tag: 'offline_batch', attrs: { count: String(count) } }],
+      }),
+      onGiveUp: ({ reason, message, requests, received, expected }) => {
+        this.djangoClient.sendWorkerAlert(sessionId, {
+          alert_type: 'offline_catchup_stalled',
+          severity: 'error',
+          message,
+          context: { reason, requests, received, expected },
+        });
+      },
+    });
+    session.offlineCatchUp = catchUp;
+    const guard = fn => node => {
+      try { fn(node); } catch (err) {
+        this.logger.error({ sessionId, err: err.message }, 'Offline catch-up handler failed');
+      }
+    };
+    sock.ws.on('CB:ib,,offline_preview', guard(node => catchUp.start(node)));
+    sock.ws.on('frame', guard(frame => catchUp.onFrame(frame)));
+    sock.ws.on('CB:ib,,offline', guard(node => catchUp.finish(node)));
+    sock.ev.on('connection.update', guard(update => {
+      if (update?.connection === 'close') catchUp.dispose();
+    }));
+    return catchUp;
   }
 
   // Every message WhatsApp delivers to a session ('notify' and 'append' upserts): the
@@ -758,6 +795,7 @@ class SessionManager {
       if (session.idleTimer) clearInterval(session.idleTimer);
       if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
       this._stopSilenceTimer(session);
+      session.offlineCatchUp?.dispose();
       session.idleTimer = null;
       session.reconnectTimer = null;
       this._clearWatchdog(session);
@@ -955,6 +993,7 @@ class SessionManager {
     session.connecting = false;
     session.watchdogFired = false;
     this._armWatchdog(sessionId);
+    this._attachOfflineCatchUp(sessionId, sock);
 
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;

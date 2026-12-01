@@ -529,3 +529,22 @@ test('S. repeated refused connections raise one alert with the 405 version hint'
   await sm._recordConnectionClosed(SESSION_ID, 500);
   assert.equal(session.failedConnects, 0);
 });
+
+test('T. offline catch-up is wired to the socket and stops when the connection closes', () => {
+  const { EventEmitter } = require('events');
+  const { sm, session } = makeOpenSession();
+  const sock = { ws: new EventEmitter(), ev: new EventEmitter(), sendNode: test.mock.fn(async () => {}) };
+
+  const catchUp = sm._attachOfflineCatchUp(SESSION_ID, sock);
+  assert.equal(session.offlineCatchUp, catchUp);
+
+  sock.ws.emit('CB:ib,,offline_preview', { tag: 'ib', attrs: {}, content: [{ tag: 'offline_preview', attrs: { count: '300' } }] });
+  for (let i = 0; i < 40; i++) sock.ws.emit('frame', { tag: 'message', attrs: { offline: '1' } });
+  sock.ws.emit('frame', { tag: 'message', attrs: {} });
+  assert.equal(catchUp.received, 40, 'only offline stanzas are counted');
+  assert.equal(catchUp.active, true);
+
+  sock.ev.emit('connection.update', { connection: 'close' });
+  assert.equal(catchUp.active, false);
+  assert.equal(sock.sendNode.mock.callCount(), 0);
+});
