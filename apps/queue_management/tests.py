@@ -142,8 +142,8 @@ class DurableTaskQueueTests(TestCase):
         self.assertEqual(first._worker.status, BackgroundWorker.STATUS_RUNNING)
         first.stop()
 
-    def test_start_discards_pending_live_backlog(self):
-        task = enqueue_task(
+    def test_start_discards_pending_live_backlog_but_keeps_message_storage(self):
+        storage = enqueue_task(
             task_key='whatsapp.persist_live_message',
             payload={
                 'version': 1,
@@ -158,17 +158,25 @@ class DurableTaskQueueTests(TestCase):
             },
             idempotency_key='old-live-message',
         )
+        automation = enqueue_task(
+            task_key='whatsapp.process_automation_rules',
+            payload={'version': 1, 'message_id': 1},
+            queue_name='live_ingestion',
+            idempotency_key='old-automation',
+        )
 
         worker = TaskWorker(['live_ingestion'], worker_id='fresh-live-worker')
         worker.start()
         worker.stop()
 
-        task.refresh_from_db()
-        self.assertEqual(task.status, BackgroundTask.STATUS_CANCELLED)
+        automation.refresh_from_db()
+        self.assertEqual(automation.status, BackgroundTask.STATUS_CANCELLED)
         self.assertEqual(
-            task.events.last().event_type,
+            automation.events.last().event_type,
             BackgroundTaskEvent.EVENT_CANCELLED,
         )
+        storage.refresh_from_db()
+        self.assertNotEqual(storage.status, BackgroundTask.STATUS_CANCELLED)
 
     def test_handler_failure_schedules_retry_then_final_failure(self):
         task = enqueue_task(task_key='tests.failure', payload={'version': 1}, idempotency_key='failure', max_attempts=2)

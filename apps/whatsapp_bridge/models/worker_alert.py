@@ -27,6 +27,8 @@ class WorkerAlert(models.Model):
         ('drop_report_failed',     'Worker could not report a dropped message to Django'),
         ('unresolved_message_failed', 'Worker could not preserve an unresolved (LID-blocked) message'),
         ('uncaught_exception',     'Uncaught exception in a worker event handler'),
+        ('connection_refused',     'WhatsApp keeps refusing the connection'),
+        ('silent_session',         'Connected but receiving nothing; reconnected'),
         ('other',                  'Other'),
     ]
     SEVERITY_CHOICES = [

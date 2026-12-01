@@ -48,8 +48,10 @@ class WorkerStopRequested(RuntimeError):
     pass
 
 
+# Real-time work discarded when a worker starts. Never add whatsapp.persist_live_message:
+# that task stores the message itself, and discarding it loses the message for good. A
+# stored backlog message skips real-time work in its own handler instead.
 TRANSIENT_LIVE_TASK_KEYS = (
-    'whatsapp.persist_live_message',
     'whatsapp.process_automation_rules',
     'trading.classify_message',
     'trading.classify_message_v1',

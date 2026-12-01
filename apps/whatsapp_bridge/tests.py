@@ -422,11 +422,14 @@ class LiveIngestionQueueTests(TestCase):
         dispatch.assert_called_once_with(777)
         self.assertEqual(result, {'message_id': 777, 'downstream_dispatched': True})
 
+    @patch('apps.whatsapp_bridge.services.ingestion_service._embed_in_background')
+    @patch('apps.whatsapp_bridge.services.ingestion_service.dispatch_queued_live_message')
     @patch('apps.whatsapp_bridge.services.ingestion_service.IngestionService.ingest_message')
-    def test_live_handler_drops_payload_older_than_worker_start(self, ingest_message):
+    def test_live_handler_stores_backlog_but_skips_real_time_work(self, ingest_message, dispatch, embed):
         from apps.queue_management.models import BackgroundWorker
         from .task_handlers import persist_live_message
 
+        ingest_message.return_value = SimpleNamespace(pk=778)
         started_at = timezone.now()
         BackgroundWorker.objects.create(
             worker_id='new-live-worker', hostname='test', process_id=1,
@@ -442,9 +445,12 @@ class LiveIngestionQueueTests(TestCase):
             SimpleNamespace(worker_id='new-live-worker'),
         )
 
-        self.assertTrue(result['dropped'])
+        ingest_message.assert_called_once_with(payload, dispatch_downstream=False)
+        dispatch.assert_not_called()
+        embed.assert_called_once_with([778])
+        self.assertEqual(result['message_id'], 778)
+        self.assertFalse(result['downstream_dispatched'])
         self.assertEqual(result['reason'], 'predates_worker_start')
-        ingest_message.assert_not_called()
 
 
 class AccountSettingsEndpointTests(TestCase):

@@ -58,6 +58,33 @@ const RECONNECT_MAX_DELAY_MS = 5 * 60 * 1000;
 const DECRYPT_FAILURE_UNHEALTHY_THRESHOLD = 15;
 const INIT_QUERY_TIMEOUT_UNHEALTHY_THRESHOLD = 5;
 
+// WhatsApp refusing the connection itself (every attempt closes before 'open' - e.g. code
+// 405 when WhatsApp stops accepting the Web version we offer) is alerted after this many
+// attempts in a row, so an outage is noticed in minutes instead of being found next morning.
+const CONNECT_REFUSED_ALERT_AFTER = 3;
+
+// Silent-session detector. A session can stay 'open' while WhatsApp delivers nothing to
+// it (seen 2026-12-01: every session quiet for 44 minutes, then a reconnect brought the
+// messages). Only a session that was busy - at least SILENCE_MIN_RECENT_MESSAGES in the
+// last SILENCE_RECENT_WINDOW_MS - and then receives nothing for SILENCE_TIMEOUT_MS is
+// treated as stuck, so a naturally quiet account (or a busy one at night) never trips it.
+// Each further forced reconnect for the same silence waits twice as long; once the busy
+// period falls out of the window the detector stops on its own.
+const SILENCE_TIMEOUT_MS = _positiveIntFromEnv('WHATSAPP_SILENCE_MINUTES', 15) * 60 * 1000;
+const SILENCE_MIN_RECENT_MESSAGES = _positiveIntFromEnv('WHATSAPP_SILENCE_MIN_MESSAGES', 40);
+const SILENCE_RECENT_WINDOW_MS = 2 * 60 * 60 * 1000;
+const SILENCE_CHECK_INTERVAL_MS = 60 * 1000;
+
+function _positiveIntFromEnv(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} must be a positive whole number, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
 function _parseWhatsAppWebVersion(value) {
   if (!value) return null;
   const parts = String(value).split(',').map(part => Number.parseInt(part.trim(), 10));
@@ -235,13 +262,28 @@ class SessionManager {
 
     if (!kind) return;
 
-    // Session-level escalation on top of the per-occurrence alerts above — see the
-    // threshold constants' comment for why this is a separate, higher-bar signal.
     const session = this.sessions.get(sessionId);
-    if (!session || session.connectionUnhealthy) return;
+    if (!session) return;
 
     if (kind === 'decrypt') session.consecutiveDecryptFailures++;
     else session.consecutiveInitQueryTimeouts++;
+
+    // Baileys runs the post-connect handshake ('init queries') fire-and-forget: when it
+    // fails the socket stays open but WhatsApp never starts delivering, and the reconnect
+    // logic never runs because it only reacts to 'close'. Closing the socket ourselves
+    // routes it through that existing reconnect path, backed off by how many handshakes
+    // in a row have failed (the count survives reconnects and resets on a real message).
+    if (kind === 'handshake') {
+      this._forceReconnect(sessionId, {
+        backoffAttempt: session.consecutiveInitQueryTimeouts - 1,
+        reason: `WhatsApp did not finish setting up the connection (handshake failure ` +
+          `${session.consecutiveInitQueryTimeouts} in a row); reconnecting.`,
+      });
+    }
+
+    // Session-level escalation on top of the per-occurrence alerts above — see the
+    // threshold constants' comment for why this is a separate, higher-bar signal.
+    if (session.connectionUnhealthy) return;
 
     const decryptTripped = session.consecutiveDecryptFailures >= DECRYPT_FAILURE_UNHEALTHY_THRESHOLD;
     const timeoutTripped = session.consecutiveInitQueryTimeouts >= INIT_QUERY_TIMEOUT_UNHEALTHY_THRESHOLD;
@@ -303,6 +345,131 @@ class SessionManager {
   // session is actually working. Resets the failure counters, and if the session was
   // previously flagged unhealthy, reports the recovery so a transient issue that
   // self-heals doesn't leave a stale "needs re-link" banner up in the UI forever.
+  // Closes a session's socket so the 'close' handler reconnects it, waiting
+  // RECONNECT_BASE_DELAY_MS * 2^backoffAttempt (capped). Only for a session that is
+  // currently open — anything else is already on its way to a reconnect.
+  _forceReconnect(sessionId, { backoffAttempt = 0, reason, alertType = null }) {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.status !== SESSION_STATUS.CONNECTED || !session.sock) return false;
+
+    this.logger.error({ sessionId, backoffAttempt, reason }, 'Forcing a reconnect');
+    if (alertType) {
+      this.djangoClient.sendWorkerAlert(sessionId, {
+        alert_type: alertType,
+        severity: 'error',
+        message: reason,
+        context: { backoff_attempt: backoffAttempt },
+      });
+    }
+    session.reconnectAttempts = Math.max(0, backoffAttempt);
+    const sock = session.sock;
+    try {
+      sock.end(new Error(reason));
+    } catch (err) {
+      this.logger.error({ sessionId, err: err.message }, 'Forced reconnect could not close the socket');
+      return false;
+    }
+    return true;
+  }
+
+  // Every message WhatsApp delivers to a session ('notify' and 'append' upserts): the
+  // silent-session detector's evidence that the session is alive and how busy it is.
+  _recordIncomingMessages(session, count, now = Date.now()) {
+    if (!session || count <= 0) return;
+    session.lastMessageAt = now;
+    session.silenceRecoveries = 0;
+    for (let i = 0; i < count; i++) session.recentMessageTimes.push(now);
+    this._pruneRecentMessages(session, now);
+  }
+
+  _pruneRecentMessages(session, now) {
+    const cutoff = now - SILENCE_RECENT_WINDOW_MS;
+    const times = session.recentMessageTimes;
+    let drop = 0;
+    while (drop < times.length && times[drop] < cutoff) drop++;
+    if (drop) times.splice(0, drop);
+  }
+
+  // Run every SILENCE_CHECK_INTERVAL_MS while a session is open. Returns true when it
+  // forced a reconnect.
+  _checkSilence(sessionId, now = Date.now()) {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.status !== SESSION_STATUS.CONNECTED || !session.sock) return false;
+    this._pruneRecentMessages(session, now);
+    if (session.recentMessageTimes.length < SILENCE_MIN_RECENT_MESSAGES) return false;
+
+    const quietSince = Math.max(session.lastMessageAt || 0, session.connectedAt || 0);
+    const quietMs = now - quietSince;
+    const allowedMs = SILENCE_TIMEOUT_MS * 2 ** session.silenceRecoveries;
+    if (quietMs < allowedMs) return false;
+
+    const minutes = Math.round(quietMs / 60000);
+    session.silenceRecoveries++;
+    return this._forceReconnect(sessionId, {
+      alertType: 'silent_session',
+      reason: `No messages for ${minutes} minutes although this account received ` +
+        `${session.recentMessageTimes.length} in the last ${SILENCE_RECENT_WINDOW_MS / 3600000} hours ` +
+        `— the connection looks stuck; reconnecting (attempt ${session.silenceRecoveries}).`,
+    });
+  }
+
+  _startSilenceTimer(sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    this._stopSilenceTimer(session);
+    session.silenceTimer = setInterval(() => {
+      try {
+        this._checkSilence(sessionId);
+      } catch (err) {
+        this.logger.error({ sessionId, err: err.message }, 'Silent-session check failed');
+      }
+    }, SILENCE_CHECK_INTERVAL_MS);
+    session.silenceTimer.unref?.();
+  }
+
+  _stopSilenceTimer(session) {
+    if (session?.silenceTimer) {
+      clearInterval(session.silenceTimer);
+      session.silenceTimer = null;
+    }
+  }
+
+  // Called for every 'close'. Counts closes that happened before the connection ever
+  // opened; after CONNECT_REFUSED_ALERT_AFTER in a row, raises one alert (until the next
+  // successful open) and flags the account in the UI.
+  async _recordConnectionClosed(sessionId, code) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    if (session.openedSinceConnect) {
+      session.failedConnects = 0;
+      return;
+    }
+    session.failedConnects++;
+    if (session.failedConnects < CONNECT_REFUSED_ALERT_AFTER || session.refusedAlertSent) return;
+
+    session.refusedAlertSent = true;
+    const version = session.whatsAppWebVersion ? session.whatsAppWebVersion.join(',') : 'unknown';
+    const versionHint = code === 405
+      ? ` Code 405 usually means WhatsApp no longer accepts the WhatsApp Web version offered ` +
+        `(${version}); set WHATSAPP_WEB_VERSION in the worker's .env to the current version and restart it.`
+      : '';
+    const reason = `WhatsApp refused to connect ${session.failedConnects} times in a row ` +
+      `(last code ${code ?? 'unknown'}). No messages arrive until it connects again.${versionHint}`;
+    this.logger.error({ sessionId, code, version, failedConnects: session.failedConnects }, 'WhatsApp keeps refusing the connection');
+    await this.djangoClient.sendWorkerAlert(sessionId, {
+      alert_type: 'connection_refused',
+      severity: 'error',
+      message: reason,
+      context: { code: code ?? null, whatsapp_web_version: version, failed_connects: session.failedConnects },
+    });
+    session.connectionUnhealthy = true;
+    await this.djangoClient.sendSessionStatus(sessionId, {
+      status: session.status,
+      connection_unhealthy: true,
+      connection_unhealthy_reason: reason,
+    });
+  }
+
   _recordHealthySignal(sessionId) {
     const session = this.sessions.get(sessionId);
     if (!session) return;
@@ -413,6 +580,17 @@ class SessionManager {
       consecutiveDecryptFailures: 0,
       consecutiveInitQueryTimeouts: 0,
       connectionUnhealthy: false,
+      // Connection-refused tracking (see CONNECT_REFUSED_ALERT_AFTER).
+      openedSinceConnect: false,
+      failedConnects: 0,
+      refusedAlertSent: false,
+      whatsAppWebVersion: null,
+      // Silent-session tracking (see SILENCE_TIMEOUT_MS).
+      connectedAt: null,
+      lastMessageAt: null,
+      recentMessageTimes: [],
+      silenceRecoveries: 0,
+      silenceTimer: null,
       // Messages WhatsApp keeps asking us to resend that our own send path can't
       // fulfill (Baileys' relayMessage throws on them every time) — see
       // _recordStuckReceipt. getMessage() below returns null for anything in here
@@ -456,6 +634,7 @@ class SessionManager {
     if (!s || !s.sock) return false;
     s.preventReconnect = true;
     if (s.idleTimer) { clearInterval(s.idleTimer); s.idleTimer = null; }
+    this._stopSilenceTimer(s);
     s.sock.end(new Error('Manual soft disconnect'));
     return true;
   }
@@ -578,6 +757,7 @@ class SessionManager {
       session.preventReconnect = true;
       if (session.idleTimer) clearInterval(session.idleTimer);
       if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
+      this._stopSilenceTimer(session);
       session.idleTimer = null;
       session.reconnectTimer = null;
       this._clearWatchdog(session);
@@ -671,6 +851,7 @@ class SessionManager {
     const session = this.sessions.get(sessionId);
     if (!session || session.connecting) return;
     session.connecting = true;
+    session.openedSinceConnect = false;
     session.status = SESSION_STATUS.LOADING_AUTH;
     session.startupPhase = SESSION_STATUS.LOADING_AUTH;
 
@@ -708,6 +889,7 @@ class SessionManager {
         'Using Baileys WhatsApp Web version',
       );
       const { version } = versionInfo;
+      session.whatsAppWebVersion = version;
       session.status = SESSION_STATUS.CONNECTING_TO_WHATSAPP;
       session.startupPhase = SESSION_STATUS.CONNECTING_TO_WHATSAPP;
 
@@ -808,8 +990,15 @@ class SessionManager {
         session.qrDataUrl = null;
         session.lastActivityAt = Date.now();
         session.reconnectAttempts = 0;
-        // A fresh socket starts with a clean slate — don't carry over failure counts
-        // from whatever this session was doing before this connect cycle. Always send
+        session.openedSinceConnect = true;
+        session.failedConnects = 0;
+        session.refusedAlertSent = false;
+        session.connectedAt = Date.now();
+        this._startSilenceTimer(sessionId);
+        // A fresh socket starts with a clean slate for decrypt failures. Handshake
+        // failures are NOT reset here: each one now forces a reconnect, so the count has
+        // to survive reconnects to back them off and to reach the "needs re-link"
+        // threshold; it resets on the next successfully forwarded message. Always send
         // the clear to Django unconditionally (not gated on the in-memory session's
         // prior connectionUnhealthy value) — connection_unhealthy is persisted server
         // side, and a re-link (disconnect + fresh QR scan) creates a brand-new in-memory
@@ -817,7 +1006,6 @@ class SessionManager {
         // old session is still true. Gating on local memory left that flag — and its
         // banner — stuck forever after every re-link.
         session.consecutiveDecryptFailures = 0;
-        session.consecutiveInitQueryTimeouts = 0;
         session.connectionUnhealthy = false;
         this.logger.info({ sessionId, phone: session.phoneNumber }, 'Session connected');
         await this.djangoClient.sendSessionStatus(sessionId, {
@@ -864,6 +1052,7 @@ class SessionManager {
         };
 
         if (session.idleTimer) { clearInterval(session.idleTimer); session.idleTimer = null; }
+        this._stopSilenceTimer(session);
         this._clearWatchdog(session);
 
         if (session.watchdogFired) {
@@ -930,6 +1119,7 @@ class SessionManager {
         });
 
         if (!loggedOut) {
+          await this._recordConnectionClosed(sessionId, code);
           if (session.preventReconnect) {
             session.preventReconnect = false;
             this.logger.info({ sessionId }, 'Soft disconnect — staying offline');
@@ -967,6 +1157,7 @@ class SessionManager {
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
       session.lastActivityAt = Date.now();
+      this._recordIncomingMessages(session, messages?.length || 0);
 
       // TEMPORARY debug tap — see DEBUG_WATCH_JIDS above. Runs before any filtering
       // so it catches the event no matter what happens to it afterward.

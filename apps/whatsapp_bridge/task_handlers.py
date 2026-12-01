@@ -127,19 +127,15 @@ def persist_live_message(payload, context):
 
     from apps.queue_management.models import BackgroundWorker
     from apps.whatsapp_bridge.services.ingestion_service import (
-        IngestionService, dispatch_queued_live_message,
+        IngestionService, _embed_in_background, dispatch_queued_live_message,
     )
 
+    # A message is always stored. One sent before this worker started (a backlog that
+    # WhatsApp re-delivers after a reconnect or outage) only skips real-time work - AI
+    # classification and automation rules - exactly like a history-sync message.
     worker = BackgroundWorker.objects.filter(worker_id=getattr(context, 'worker_id', '')).first()
     message_time = parse_datetime(payload['message']['message_time'])
-    if worker and message_time:
-        cutoff = worker.started_at.replace(microsecond=0)
-        if message_time < cutoff:
-            return {
-                'dropped': True,
-                'reason': 'predates_worker_start',
-                'worker_started_at': worker.started_at.isoformat(),
-            }
+    backlog = bool(worker and message_time and message_time < worker.started_at.replace(microsecond=0))
 
     with transaction.atomic():
         with connection.cursor() as cursor:
@@ -149,9 +145,19 @@ def persist_live_message(payload, context):
             dispatch_downstream=False,
         )
 
-    dispatch_queued_live_message(message.pk)
+    if backlog:
+        _embed_in_background([message.pk])
+    else:
+        dispatch_queued_live_message(message.pk)
 
     from apps.apiconsumer.services import enqueue_inbound_message_webhooks
     enqueue_inbound_message_webhooks(message)
 
+    if backlog:
+        return {
+            'message_id': message.pk,
+            'downstream_dispatched': False,
+            'reason': 'predates_worker_start',
+            'worker_started_at': worker.started_at.isoformat(),
+        }
     return {'message_id': message.pk, 'downstream_dispatched': True}

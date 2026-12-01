@@ -440,3 +440,92 @@ test('P. worker shutdown closes sockets without logging linked devices out', asy
   assert.equal(session.reconnectTimer, null);
   assert.equal(session.watchdogTimer, null);
 });
+
+// ── Connection reliability: handshake failures, silent sessions, refused connections ──
+
+function makeOpenSession(overrides = {}) {
+  const djangoClient = makeDjangoClient({ sendSessionStatus: test.mock.fn(async () => ({ success: true })) });
+  const { sm, session } = makeSessionManager({ djangoClient });
+  Object.assign(session, {
+    status: 'connected',
+    sock: { end: test.mock.fn() },
+    reconnectAttempts: 0,
+    openedSinceConnect: true,
+    failedConnects: 0,
+    refusedAlertSent: false,
+    whatsAppWebVersion: [2, 3000, 1043857760],
+    connectedAt: 0,
+    lastMessageAt: null,
+    recentMessageTimes: [],
+    silenceRecoveries: 0,
+    ...overrides,
+  });
+  return { sm, session, djangoClient };
+}
+
+const MINUTE = 60 * 1000;
+
+test('Q. a failed post-connect handshake forces a reconnect, backed off per repeat', () => {
+  const { sm, session } = makeOpenSession();
+
+  sm._inspectBaileysLogArgs(SESSION_ID, ["unexpected error in 'init queries'"], 50);
+  assert.equal(session.sock.end.mock.callCount(), 1);
+  assert.equal(session.reconnectAttempts, 0);
+
+  sm._inspectBaileysLogArgs(SESSION_ID, ["unexpected error in 'init queries'"], 50);
+  assert.equal(session.sock.end.mock.callCount(), 2);
+  assert.equal(session.reconnectAttempts, 1, 'second failure in a row waits longer');
+
+  sm._recordHealthySignal(SESSION_ID);
+  assert.equal(session.consecutiveInitQueryTimeouts, 0, 'a real message resets the backoff');
+});
+
+test('R. a busy session that goes quiet is reconnected and alerted, a quiet one never', () => {
+  const start = 10 * 60 * MINUTE;
+  const busy = makeOpenSession({ connectedAt: start - 60 * MINUTE });
+  busy.sm._recordIncomingMessages(busy.session, 60, start);
+
+  assert.equal(busy.sm._checkSilence(SESSION_ID, start + 14 * MINUTE), false);
+  assert.equal(busy.sm._checkSilence(SESSION_ID, start + 15 * MINUTE), true);
+  assert.equal(busy.session.sock.end.mock.callCount(), 1);
+  const alert = busy.djangoClient.sendWorkerAlert.mock.calls.at(-1).arguments[1];
+  assert.equal(alert.alert_type, 'silent_session');
+  assert.match(alert.message, /No messages for 15 minutes/);
+
+  // Still silent after the reconnect: the next attempt waits twice as long.
+  busy.session.connectedAt = start + 15 * MINUTE;
+  assert.equal(busy.sm._checkSilence(SESSION_ID, start + 40 * MINUTE), false);
+  assert.equal(busy.sm._checkSilence(SESSION_ID, start + 45 * MINUTE), true);
+
+  // A message arriving resets it.
+  busy.sm._recordIncomingMessages(busy.session, 1, start + 46 * MINUTE);
+  assert.equal(busy.session.silenceRecoveries, 0);
+
+  const quiet = makeOpenSession({ connectedAt: start - 60 * MINUTE });
+  quiet.sm._recordIncomingMessages(quiet.session, 5, start);
+  assert.equal(quiet.sm._checkSilence(SESSION_ID, start + 90 * MINUTE), false);
+  assert.equal(quiet.session.sock.end.mock.callCount(), 0);
+});
+
+test('S. repeated refused connections raise one alert with the 405 version hint', async () => {
+  const { sm, session, djangoClient } = makeOpenSession({ status: 'disconnected', openedSinceConnect: false });
+
+  await sm._recordConnectionClosed(SESSION_ID, 405);
+  await sm._recordConnectionClosed(SESSION_ID, 405);
+  assert.equal(djangoClient.sendWorkerAlert.mock.callCount(), 0);
+
+  await sm._recordConnectionClosed(SESSION_ID, 405);
+  await sm._recordConnectionClosed(SESSION_ID, 405);
+  assert.equal(djangoClient.sendWorkerAlert.mock.callCount(), 1, 'one alert per outage, not per attempt');
+  const alert = djangoClient.sendWorkerAlert.mock.calls[0].arguments[1];
+  assert.equal(alert.alert_type, 'connection_refused');
+  assert.match(alert.message, /WHATSAPP_WEB_VERSION/);
+  assert.match(alert.message, /2,3000,1043857760/);
+  const status = djangoClient.sendSessionStatus.mock.calls.at(-1).arguments[1];
+  assert.equal(status.connection_unhealthy, true);
+
+  // A close after a successful open is a normal drop, not a refusal.
+  session.openedSinceConnect = true;
+  await sm._recordConnectionClosed(SESSION_ID, 500);
+  assert.equal(session.failedConnects, 0);
+});
