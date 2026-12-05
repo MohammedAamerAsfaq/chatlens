@@ -80,6 +80,15 @@ class AIProviderConfigSerializer(serializers.ModelSerializer):
     def validate_api_key(self, value):
         return value.strip()
 
+    def validate_extra_config(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Expected an object.')
+        for key, maximum in (('request_timeout_seconds', 7200), ('max_concurrency', 64)):
+            setting = value.get(key)
+            if setting is not None and (type(setting) is not int or not 1 <= setting <= maximum):
+                raise serializers.ValidationError({key: f'Enter an integer between 1 and {maximum}.'})
+        return value
+
     def validate(self, attrs):
         # On update, drop api_key from attrs if it is empty (keep existing key)
         if self.instance and not attrs.get('api_key'):

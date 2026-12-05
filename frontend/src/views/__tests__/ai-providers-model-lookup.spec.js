@@ -73,6 +73,19 @@ describe('AI Providers model lookup', () => {
     expect(router.push).toHaveBeenCalledWith({ name: 'ai-providers' })
   })
 
+  it('prefills and saves provider timeout and concurrency', async () => {
+    const wrapper = await openEdit()
+    expect(wrapper.get('#provider-timeout').element.value).toBe('180')
+    expect(wrapper.get('#provider-concurrency').element.value).toBe('1')
+    await wrapper.get('#provider-timeout').setValue('240')
+    await wrapper.get('#provider-concurrency').setValue('2')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(api.providers.update.mock.calls[0][1].extra_config).toMatchObject({
+      request_timeout_seconds: 240, max_concurrency: 2, rate_limit_rpm: 60,
+    })
+  })
+
   it('keeps a typed model name that the list does not have', async () => {
     const wrapper = await openEdit()
     expect(modelInput(wrapper).element.value).toBe('my-fine-tune')

@@ -41,6 +41,8 @@ function emptyForm() {
     is_active: false,
     rate_limit_rpm: '',
     rate_limit_tpm: '',
+    request_timeout_seconds: 180,
+    max_concurrency: 1,
     _originalModel: '',
     _existingExtraConfig: {},
   }
@@ -101,6 +103,8 @@ async function load() {
         is_active:    p.is_active,
         rate_limit_rpm: extra.rate_limit_rpm ?? '',
         rate_limit_tpm: extra.rate_limit_tpm ?? '',
+        request_timeout_seconds: extra.request_timeout_seconds ?? 180,
+        max_concurrency: extra.max_concurrency ?? 1,
         _originalModel: p.model,
         _existingExtraConfig: extra,
       }
@@ -225,7 +229,7 @@ async function save() {
   saving.value    = true
   saveError.value = ''
   try {
-    const { _originalModel, _existingExtraConfig, rate_limit_rpm, rate_limit_tpm, ...payload } = form.value
+    const { _originalModel, _existingExtraConfig, rate_limit_rpm, rate_limit_tpm, request_timeout_seconds, max_concurrency, ...payload } = form.value
     // Merge into whatever this config's extra_config already held (e.g. agent pricing) —
     // extra_config is a single JSON blob server-side, a plain assignment would otherwise
     // silently wipe out unrelated settings already stored there.
@@ -233,6 +237,10 @@ async function save() {
       ...(_existingExtraConfig || {}),
       rate_limit_rpm: rate_limit_rpm === '' ? null : Number(rate_limit_rpm),
       rate_limit_tpm: rate_limit_tpm === '' ? null : Number(rate_limit_tpm),
+      ...(payload.capability !== 'embedding' ? {
+        request_timeout_seconds: Number(request_timeout_seconds),
+        max_concurrency: Number(max_concurrency),
+      } : {}),
     }
     const checked = lookup.value?.verified && lookup.value.model === payload.model ? lookup.value : null
     if (checked?.info) {
@@ -417,6 +425,21 @@ async function save() {
           <input v-model="form.base_url" type="url" :required="baseUrlRequired"
             class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             :placeholder="form.provider === 'lm_studio' ? 'http://localhost:1234/v1' : 'https://api.example.com/v1'" />
+        </div>
+
+        <div v-if="form.capability !== 'embedding'" class="border border-gray-200 rounded-lg p-3">
+          <div class="text-sm font-medium text-gray-700 mb-1">Request limits</div>
+          <p class="text-xs text-gray-500 mb-3">Applied to chat and agent calls after saving. Waiting for a free slot can take up to the timeout; shorter task or router deadlines take priority. Direct calls use a network inactivity timeout.</p>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label for="provider-timeout" class="block text-xs font-medium text-gray-600 mb-1">Request timeout (seconds)</label>
+              <input id="provider-timeout" v-model="form.request_timeout_seconds" type="number" min="1" max="7200" step="1" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="provider-concurrency" class="block text-xs font-medium text-gray-600 mb-1">Maximum concurrent requests</label>
+              <input id="provider-concurrency" v-model="form.max_concurrency" type="number" min="1" max="64" step="1" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+          </div>
         </div>
 
         <div class="border border-gray-200 rounded-lg p-3">

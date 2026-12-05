@@ -1,5 +1,6 @@
 import logging
 from . import rate_limiter
+from .request_limits import effective_timeout, provider_slot
 from .models import AIProviderConfig
 from .providers.voyage import VoyageEmbeddingProvider
 from .providers.openai_provider import OpenAIEmbeddingProvider, OpenAIChatProvider
@@ -140,7 +141,22 @@ class AIManager:
     def chat(self, messages: list, *, company, **kwargs) -> str:
         config = self._active_config(AIProviderConfig.CAPABILITY_CHAT, company)
         self._throttle(config, sum(rate_limiter.estimate_tokens(m.get('content', '')) for m in messages))
-        return build_provider(config).chat(messages, **kwargs)
+        return self._chat_call(config, messages, kwargs)
+
+    def _chat_call(self, config, messages, kwargs):
+        timeout = effective_timeout(config, kwargs.get('request_timeout'))
+        if timeout is not None:
+            kwargs['request_timeout'] = timeout
+        with provider_slot(config, timeout or 60):
+            from apps.queue_management.services import task_deadline
+            import time
+            deadline = task_deadline.get()
+            if deadline is not None:
+                remaining = int(deadline - time.monotonic())
+                if remaining < 1:
+                    raise TimeoutError('Task deadline exceeded waiting for provider capacity.')
+                kwargs['request_timeout'] = min(timeout, remaining) if timeout else remaining
+            return build_provider(config).chat(messages, **kwargs)
 
     # ── Agent ──────────────────────────────────────────────────────────────────
     # Same interface as chat but routed to the active agent provider — typically
@@ -150,7 +166,7 @@ class AIManager:
     def agent(self, messages: list, config=None, company=None, **kwargs) -> str:
         config = config or self._active_config(AIProviderConfig.CAPABILITY_AGENT, company)
         self._throttle(config, sum(rate_limiter.estimate_tokens(m.get('content', '')) for m in messages))
-        return build_provider(config).chat(messages, **kwargs)
+        return self._chat_call(config, messages, kwargs)
 
     # ── Utility ────────────────────────────────────────────────────────────────
 

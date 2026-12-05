@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from .router_models import KiwiRouter, KiwiRouterReservation, KiwiRoutingDecision
 from .provider_deadline import call_provider_with_deadline
+from .request_limits import effective_timeout, provider_slot
 
 
 @dataclass
@@ -135,15 +136,31 @@ def execute_agent(router_id, *, company, messages, workflow_key, correlation_id,
     )
     caller_timeout = kwargs.pop('request_timeout', None)
     timeout = min(configured_timeout, caller_timeout) if caller_timeout else configured_timeout
+    timeout = effective_timeout(selection.member.provider_config, timeout)
     try:
-        mark_reservation_dispatched(reservation)
-        response = call_provider_with_deadline(
-            selection.member.provider_config_id,
-            messages,
-            timeout_seconds=timeout,
-            request_timeout=timeout,
-            **kwargs,
-        )
+        # The member reservation must remain valid while waiting for the shared
+        # provider slot as well as during the subsequent provider request.
+        reservation.expires_at = timezone.now() + timedelta(seconds=timeout * 2)
+        reservation.save(update_fields=['expires_at'])
+        with provider_slot(selection.member.provider_config, timeout):
+            from apps.queue_management.services import task_deadline
+            import time
+            deadline = task_deadline.get()
+            if deadline is not None:
+                remaining = int(deadline - time.monotonic())
+                if remaining < 1:
+                    raise TimeoutError('Task deadline exceeded waiting for provider capacity.')
+                timeout = min(timeout, remaining)
+            reservation.expires_at = timezone.now() + timedelta(seconds=timeout)
+            reservation.save(update_fields=['expires_at'])
+            mark_reservation_dispatched(reservation)
+            response = call_provider_with_deadline(
+                selection.member.provider_config_id,
+                messages,
+                timeout_seconds=timeout,
+                request_timeout=timeout,
+                **kwargs,
+            )
     except Exception:
         complete_reservation(reservation, succeeded=False)
         raise

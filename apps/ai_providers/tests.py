@@ -12,7 +12,87 @@ from .kiwi_router_service import execute_agent, reserve_agent
 from .models import AIProviderConfig, KiwiRouter, KiwiRouterMember, KiwiRouterReservation
 from .provider_deadline import _run_provider_call
 from .serializers import KiwiRouterSerializer
+from .serializers import AIProviderConfigSerializer
+from .request_limits import effective_timeout, provider_slot
 from apps.tenancy.testing import create_member
+
+
+class ProviderRequestLimitTests(TestCase):
+    def setUp(self):
+        self.company = Company.objects.get(slug='control-account')
+        self.config = AIProviderConfig.objects.create(
+            company=self.company, display_name='Local', provider='lm_studio',
+            capability='agent', model='local', api_key='',
+            extra_config={'request_timeout_seconds': 180, 'max_concurrency': 1},
+        )
+
+    def test_timeout_uses_shorter_caller_deadline(self):
+        self.assertEqual(effective_timeout(self.config, 20), 20)
+        self.assertEqual(effective_timeout(self.config, 300), 180)
+        self.assertEqual(effective_timeout(self.config), 180)
+
+    def test_invalid_limits_are_rejected(self):
+        serializer = AIProviderConfigSerializer(self.config, data={
+            'extra_config': {'max_concurrency': 0, 'request_timeout_seconds': 180},
+        }, partial=True)
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('extra_config', serializer.errors)
+
+    def test_concurrency_is_shared_between_database_sessions(self):
+        import threading
+        from django.db import connections
+
+        acquired = threading.Event()
+        release = threading.Event()
+        errors = []
+
+        def hold_slot():
+            try:
+                with provider_slot(self.config, 2):
+                    acquired.set()
+                    release.wait(5)
+            except Exception as exc:
+                errors.append(exc)
+                acquired.set()
+            finally:
+                connections.close_all()
+
+        thread = threading.Thread(target=hold_slot)
+        thread.start()
+        try:
+            self.assertTrue(acquired.wait(5))
+            self.assertFalse(errors)
+            with self.assertRaisesRegex(TimeoutError, 'concurrency capacity'):
+                with provider_slot(self.config, 0.1):
+                    self.fail('A second session acquired the same slot')
+        finally:
+            release.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        with provider_slot(self.config, 1):
+            pass
+
+    @patch('apps.ai_providers.manager.build_provider')
+    def test_agent_passes_timeout_and_releases_slot_after_failure(self, build):
+        from django.db import connection
+        from .manager import ai_manager
+        build.return_value.chat.side_effect = RuntimeError('failure')
+        with self.assertRaisesRegex(RuntimeError, 'failure'):
+            ai_manager.agent([], config=self.config, company=self.company)
+        build.return_value.chat.assert_called_once_with([], request_timeout=180)
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_try_advisory_lock(%s, %s)', [self.config.pk, -1])
+            self.assertTrue(cursor.fetchone()[0])
+            cursor.execute('SELECT pg_advisory_unlock(%s, %s)', [self.config.pk, -1])
+
+    @patch('apps.ai_providers.kiwi_router_service.call_provider_with_deadline')
+    def test_router_honors_provider_timeout(self, call):
+        router = KiwiRouter.objects.create(company=self.company, name='Limits', capability='agent', default_request_timeout_seconds=300)
+        KiwiRouterMember.objects.create(router=router, provider_config=self.config, priority=1)
+        call.return_value = 'ok'
+        execute_agent(router.pk, company=self.company, messages=[], workflow_key='test', correlation_id='test')
+        self.assertEqual(call.call_args.kwargs['timeout_seconds'], 180)
+        self.assertEqual(call.call_args.kwargs['request_timeout'], 180)
 
 
 class KiwiRouterReservationTests(TestCase):
