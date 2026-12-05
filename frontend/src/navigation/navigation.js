@@ -92,6 +92,7 @@ export const settingsNavigation = [
   { label: 'Inquiry Forwarding', to: '/inquiry-forwarding', route: 'inquiry-forwarding', industries: ['trading'] },
   { label: 'Inquiry Sharing', to: '/inquiry-sharing', route: 'inquiry-sharing', industries: ['trading'], permission: 'trading.board.view', personal: true },
   { label: 'Task & Queues', to: '/task-queues', route: 'task-queues' },
+  { label: 'Timeout Settings', to: '/timeout-settings', route: 'timeout-settings', permission: 'settings.company.manage' },
   { label: 'ClientPulse', to: '/clientpulse-settings', route: 'clientpulse-settings', permission: 'settings.company.view' },
   { label: 'Real Estate Mock Data', to: '/real-estate/mock-data', route: 'real-estate-mock-data', permission: 'real_estate.properties.manage', industries: ['real_estate'] },
   { label: 'Real Estate Mock Inquiries', to: '/real-estate/mock-inquiries', route: 'real-estate-mock-inquiries', permission: 'real_estate.properties.manage', industries: ['real_estate'] },

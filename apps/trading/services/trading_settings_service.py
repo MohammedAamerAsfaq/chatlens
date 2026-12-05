@@ -1,5 +1,18 @@
 import json
 
+TRADING_TIMEOUTS_KEY = 'trading_timeout_settings'
+TRADING_TIMEOUT_DEFAULTS = {'pass1_seconds': 180, 'stale_pass1_seconds': 600}
+
+
+def get_trading_timeouts(company):
+    from apps.chatlens_core.models import SystemSettings
+    row = SystemSettings.objects.filter(company=company, key=TRADING_TIMEOUTS_KEY).first() if company else None
+    try:
+        saved = json.loads(row.value) if row and row.value else {}
+    except (TypeError, ValueError):
+        saved = {}
+    return {key: _int_setting(saved.get(key), value) for key, value in TRADING_TIMEOUT_DEFAULTS.items()}
+
 
 INQUIRY_PRODUCT_SAVE_KEY = 'trading_inquiry_product_save_settings'
 V2_MATCHING_SETTINGS_KEY = 'trading_v2_matching_thresholds'

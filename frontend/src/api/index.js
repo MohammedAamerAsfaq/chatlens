@@ -599,6 +599,11 @@ export const aiProvidersApi = {
   setAgentTarget: (data)       => http.patch('/ai-providers/agent-target/', data),
 }
 
+export const timeoutSettingsApi = {
+  get: () => http.get('/timeout-settings/'),
+  save: data => http.patch('/timeout-settings/', data),
+}
+
 export const apiConsumerApi = {
   list:   ()     => http.get('/apiconsumer/keys/'),
   create: (data) => http.post('/apiconsumer/keys/', data),

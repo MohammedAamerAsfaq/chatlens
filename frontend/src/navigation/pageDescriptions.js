@@ -43,6 +43,7 @@ const pageDescriptions = {
   'v2-match-training': 'Review and correct V2 product matches.',
   'task-operations': 'Monitor queues, workers, schedules, and task execution.',
   'task-queues': 'Configure queue concurrency, modes, and timeouts.',
+  'timeout-settings': 'Manage AI, trading, and background queue deadlines.',
   'kiwi-router': 'Route AI work across ordered provider agents.',
   'inquiry-forwarding': 'Configure strict WTB and WTS forwarding rules.',
   'inquiry-sharing': 'Share your inquiries with colleagues who work them separately.',

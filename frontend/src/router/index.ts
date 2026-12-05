@@ -52,6 +52,7 @@ import TradingAiReviewView from '../views/TradingAiReviewView.vue'
 import TaskOperationsView from '../views/TaskOperationsView.vue'
 import AIOperationsView from '../views/AIOperationsView.vue'
 import TaskQueueSettingsView from '../views/TaskQueueSettingsView.vue'
+import TimeoutSettingsView from '../views/TimeoutSettingsView.vue'
 import KiwiRouterView from '../views/KiwiRouterView.vue'
 import InquiryForwardingView from '../views/InquiryForwardingView.vue'
 import AccountSettingsView from '../views/AccountSettingsView.vue'
@@ -136,6 +137,7 @@ const router = createRouter({
     { path: '/task-operations', name: 'task-operations', component: TaskOperationsView, meta: { title: 'Task Operations' } },
     { path: '/ai-operations', name: 'ai-operations', component: AIOperationsView, meta: { title: 'AI Operations', permission: 'settings.company.manage' } },
     { path: '/task-queues', name: 'task-queues', component: TaskQueueSettingsView, meta: { title: 'Task & Queues' } },
+    { path: '/timeout-settings', name: 'timeout-settings', component: TimeoutSettingsView, meta: { title: 'Timeout Settings', permission: 'settings.company.manage' } },
     { path: '/kiwi-router', name: 'kiwi-router', component: KiwiRouterView, meta: { title: 'KiwiRouter' } },
     { path: '/inquiry-sharing', name: 'inquiry-sharing', component: InquirySharingView, meta: { title: 'Inquiry Sharing', industries: ['trading'], permission: 'trading.board.view' } },
     { path: '/inquiry-forwarding', name: 'inquiry-forwarding', component: InquiryForwardingView, meta: { title: 'Inquiry Forwarding', industries: ['trading'] } },

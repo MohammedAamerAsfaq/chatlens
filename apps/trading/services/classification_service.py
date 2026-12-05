@@ -982,14 +982,16 @@ def classify_message_v2(message) -> None:
     from apps.trading.services.agent_logger import call_agent
     from apps.trading.services.inquiry_service import process_inquiry
 
-    _reconcile_stale_pass1_logs(account_id=message.account_id)
+    from apps.trading.services.trading_settings_service import get_trading_timeouts
+    company = company_for_message(message)
+    timeouts = get_trading_timeouts(company)
+    _reconcile_stale_pass1_logs(account_id=message.account_id, stale_after_seconds=timeouts['stale_pass1_seconds'])
     existing = MessageClassification.objects.filter(message=message).first()
     if existing:
         existing_log = AiParseV2Log.objects.filter(message=message).first()
         if existing_log and existing_log.inquiry_ids and existing_log.status != AiParseV2Log.STATUS_COMPLETE:
             _enqueue_v2_pass2(message, existing.pk, existing_log.inquiry_ids)
         return
-    company = company_for_message(message)
     total_start = time.perf_counter()
     pass1_start = time.perf_counter()
     system_prompt, user_prompt = _build_v2_extraction_prompts(message)
@@ -1036,7 +1038,7 @@ def classify_message_v2(message) -> None:
                 company=company,
                 temperature=0,
             ),
-            PASS1_AI_TIMEOUT_SECONDS,
+            timeouts['pass1_seconds'],
         )
         log.pass1_ai_ms = _elapsed_ms(pass1_ai_start)
         log.pass1_response = raw_response
