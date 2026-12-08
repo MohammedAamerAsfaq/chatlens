@@ -54,6 +54,28 @@ class ProviderRequestLimitTests(TestCase):
             serializer = AIProviderConfigSerializer(self.config, data={'extra_config': value}, partial=True)
             self.assertFalse(serializer.is_valid(), value)
 
+    def test_lm_studio_thinking_uses_native_reasoning_api(self):
+        from .providers.openai_compatible import LMStudioChatProvider
+        provider = LMStudioChatProvider(model='gemma', base_url='http://example.test/v1')
+        provider.session = Mock()
+        provider.session.post.return_value.json.return_value = {'output': [
+            {'type': 'reasoning', 'content': 'private'}, {'type': 'message', 'content': '{"ok":true}'},
+        ]}
+        result = provider.chat([{'role': 'system', 'content': 'Return JSON'}, {'role': 'user', 'content': 'test'}],
+            chat_template_kwargs={'enable_thinking': False}, temperature=0, max_tokens=100, request_timeout=12)
+        self.assertEqual(result, '{"ok":true}')
+        provider.session.post.assert_called_once_with('http://example.test/api/v1/chat', json={
+            'model': 'gemma', 'input': 'test', 'system_prompt': 'Return JSON', 'reasoning': 'off',
+            'store': False, 'temperature': 0, 'max_output_tokens': 100,
+        }, timeout=12)
+
+    def test_lm_studio_thinking_does_not_discard_chat_history(self):
+        from .providers.openai_compatible import LMStudioChatProvider
+        provider = LMStudioChatProvider(model='gemma')
+        with self.assertRaisesRegex(ValueError, 'single text user message'):
+            provider.chat([{'role': 'user', 'content': 'one'}, {'role': 'assistant', 'content': 'two'},
+                           {'role': 'user', 'content': 'three'}], chat_template_kwargs={'enable_thinking': False})
+
     @patch('apps.ai_providers.views.requests.post')
     def test_explicit_lm_studio_context_load_uses_saved_configuration(self, post):
         from rest_framework.test import APIRequestFactory, force_authenticate

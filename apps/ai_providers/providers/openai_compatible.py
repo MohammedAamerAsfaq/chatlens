@@ -143,6 +143,40 @@ class LMStudioChatProvider(OpenAIChatProvider):
     def __init__(self, api_key='', model='local-model', base_url=''):
         super().__init__(api_key or 'lm-studio', model, base_url or 'http://localhost:1234/v1')
 
+    def chat(self, messages: list, **kwargs) -> str:
+        template = kwargs.pop('chat_template_kwargs', None)
+        if template is None or 'enable_thinking' not in template:
+            return super().chat(messages, **kwargs)
+        # LM Studio documents reasoning on its native API, not on the OpenAI
+        # chat-completions endpoint. Do not silently discard chat history or options.
+        if set(template) != {'enable_thinking'}:
+            raise ValueError('LM Studio thinking control does not support other template options.')
+        system = [m['content'] for m in messages if m.get('role') == 'system']
+        other = [m for m in messages if m.get('role') != 'system']
+        if len(other) != 1 or other[0].get('role') != 'user' or not isinstance(other[0].get('content'), str) or any(not isinstance(s, str) for s in system):
+            raise ValueError('LM Studio thinking control currently supports a single text user message and optional system messages.')
+        timeout = kwargs.pop('request_timeout', 60)
+        if kwargs.pop('web_search', None):
+            raise ValueError('Web search is not supported by the LM Studio thinking control.')
+        body = {'model': self.model, 'input': other[0]['content'],
+                'reasoning': 'on' if template['enable_thinking'] else 'off', 'store': False}
+        if system:
+            body['system_prompt'] = '\n\n'.join(system)
+        if 'temperature' in kwargs:
+            body['temperature'] = kwargs.pop('temperature')
+        if 'max_tokens' in kwargs:
+            body['max_output_tokens'] = kwargs.pop('max_tokens')
+        if kwargs:
+            raise ValueError('LM Studio thinking control does not support these request options: ' + ', '.join(sorted(kwargs)))
+        if not self.base_url.endswith('/v1'):
+            raise ValueError('LM Studio base URL must end in /v1 for thinking control.')
+        resp = self.session.post(self.base_url[:-3] + '/api/v1/chat', json=body, timeout=timeout)
+        resp.raise_for_status()
+        parts = [part.get('content', '') for part in resp.json().get('output', []) if part.get('type') == 'message']
+        if not parts:
+            raise ValueError('LM Studio returned no final message for the selected thinking setting.')
+        return '\n'.join(parts)
+
     def list_models(self) -> list:
         resp = self.session.get(f'{self.base_url}/models', timeout=10)
         resp.raise_for_status()
