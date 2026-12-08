@@ -1,6 +1,7 @@
 import logging
 from . import rate_limiter
 from .request_limits import effective_timeout, provider_slot
+from .generation_settings import apply_generation_settings
 from .models import AIProviderConfig
 from .providers.voyage import VoyageEmbeddingProvider
 from .providers.openai_provider import OpenAIEmbeddingProvider, OpenAIChatProvider
@@ -144,6 +145,7 @@ class AIManager:
         return self._chat_call(config, messages, kwargs)
 
     def _chat_call(self, config, messages, kwargs):
+        kwargs = apply_generation_settings(config, kwargs)
         timeout = effective_timeout(config, kwargs.get('request_timeout'))
         if timeout is not None:
             kwargs['request_timeout'] = timeout

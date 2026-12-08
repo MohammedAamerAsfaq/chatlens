@@ -591,6 +591,7 @@ export const aiProvidersApi = {
   activate:    (id)            => http.post(`/ai-providers/${id}/activate/`),
   deactivate:  (id)            => http.post(`/ai-providers/${id}/deactivate/`),
   test:        (id)            => http.post(`/ai-providers/${id}/test/`),
+  loadContext: (id)            => http.post(`/ai-providers/${id}/load-context/`, {}, { timeout: 125000 }),
   meta:        ()              => http.get('/ai-providers/meta/'),
   fetchModels: (data)          => http.post('/ai-providers/fetch-models/', data),
   lookupModel: (data)          => http.post('/ai-providers/lookup-model/', data),

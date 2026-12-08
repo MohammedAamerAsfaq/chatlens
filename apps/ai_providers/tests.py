@@ -14,6 +14,7 @@ from .provider_deadline import _run_provider_call
 from .serializers import KiwiRouterSerializer
 from .serializers import AIProviderConfigSerializer
 from .request_limits import effective_timeout, provider_slot
+from .generation_settings import apply_generation_settings
 from apps.tenancy.testing import create_member
 
 
@@ -30,6 +31,46 @@ class ProviderRequestLimitTests(TestCase):
         self.assertEqual(effective_timeout(self.config, 20), 20)
         self.assertEqual(effective_timeout(self.config, 300), 180)
         self.assertEqual(effective_timeout(self.config), 180)
+
+    def test_generation_settings_override_temperature_and_cap_output(self):
+        self.config.extra_config.update(generation_temperature=0.2, generation_max_tokens=512, generation_thinking=False)
+        options = apply_generation_settings(self.config, {'temperature': 0, 'max_tokens': 120, 'request_timeout': 30})
+        self.assertEqual(options['temperature'], 0.2)
+        self.assertEqual(options['max_tokens'], 120)
+        self.assertEqual(options['chat_template_kwargs'], {'enable_thinking': False})
+        self.assertEqual(options['request_timeout'], 30)
+        self.assertEqual(apply_generation_settings(self.config, {})['max_tokens'], 512)
+
+    @patch('apps.ai_providers.manager.build_provider')
+    def test_direct_agent_forwards_generation_settings(self, build):
+        from .manager import ai_manager
+        self.config.extra_config.update(generation_temperature=0.4, generation_max_tokens=512, generation_thinking=False)
+        ai_manager.agent([], config=self.config, company=self.company, temperature=0)
+        build.return_value.chat.assert_called_once_with([], temperature=0.4, max_tokens=512,
+            chat_template_kwargs={'enable_thinking': False}, request_timeout=180)
+
+    def test_invalid_generation_settings_are_rejected(self):
+        for value in ({'generation_temperature': 3}, {'generation_thinking': 'false'}, {'desired_context_length': 0}, {'generation_max_tokens': -1}):
+            serializer = AIProviderConfigSerializer(self.config, data={'extra_config': value}, partial=True)
+            self.assertFalse(serializer.is_valid(), value)
+
+    @patch('apps.ai_providers.views.requests.post')
+    def test_explicit_lm_studio_context_load_uses_saved_configuration(self, post):
+        from rest_framework.test import APIRequestFactory, force_authenticate
+        from .views import AIProviderConfigViewSet
+        user = get_user_model().objects.create_superuser('context-admin', password='pw')
+        self.config.base_url = 'http://localhost:1234/v1'
+        self.config.extra_config['desired_context_length'] = 8192
+        self.config.save()
+        post.return_value.ok = True
+        post.return_value.json.return_value = {'status': 'loaded', 'instance_id': 'local', 'load_config': {'context_length': 8192}}
+        request = APIRequestFactory().post('/load-context/', {}, format='json')
+        force_authenticate(request, user=user)
+        response = AIProviderConfigViewSet.as_view({'post': 'load_context'})(request, pk=self.config.pk)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['applied_context'], 8192)
+        self.assertEqual(post.call_args.args[0], 'http://localhost:1234/api/v1/models/load')
+        self.assertEqual(post.call_args.kwargs['json']['model'], 'local')
 
     def test_invalid_limits_are_rejected(self):
         serializer = AIProviderConfigSerializer(self.config, data={

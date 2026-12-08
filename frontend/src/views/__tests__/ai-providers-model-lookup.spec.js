@@ -86,6 +86,20 @@ describe('AI Providers model lookup', () => {
     })
   })
 
+  it('saves local generation settings without loading the model', async () => {
+    api.providers.get.mockResolvedValue({ data: { ...saved, provider: 'lm_studio', extra_config: {} } })
+    const wrapper = await openEdit()
+    await wrapper.get('#generation-temperature').setValue('0.3')
+    await wrapper.get('#generation-max-tokens').setValue('2048')
+    await wrapper.get('#generation-thinking').setValue('false')
+    await wrapper.get('#desired-context-length').setValue('8192')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(api.providers.update.mock.calls[0][1].extra_config).toMatchObject({
+      generation_temperature: 0.3, generation_max_tokens: 2048, generation_thinking: false, desired_context_length: 8192,
+    })
+  })
+
   it('keeps a typed model name that the list does not have', async () => {
     const wrapper = await openEdit()
     expect(modelInput(wrapper).element.value).toBe('my-fine-tune')

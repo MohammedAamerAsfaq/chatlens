@@ -1,4 +1,6 @@
 import logging
+from urllib.parse import urlsplit, urlunsplit
+import requests
 from rest_framework import viewsets, status
 from apps.tenancy.api_permissions import CompanyPermissionRequired
 from rest_framework.decorators import action
@@ -83,6 +85,31 @@ class AIProviderConfigViewSet(viewsets.ModelViewSet):
             logger.exception('Provider test failed for config %s', pk)
             result = {'ok': False, 'error': str(e)}
         return Response(result)
+
+    @action(detail=True, methods=['post'], url_path='load-context')
+    def load_context(self, request, pk=None):
+        """Explicitly request an LM Studio model load; never reload automatically."""
+        config = self.get_object()
+        context = (config.extra_config or {}).get('desired_context_length')
+        if config.provider != 'lm_studio' or config.capability not in ('agent', 'chat') or not context:
+            return Response({'error': 'Save a context length for an LM Studio chat or agent provider first.'}, status=400)
+        parsed = urlsplit(config.base_url or 'http://localhost:1234/v1')
+        base_path = parsed.path.rstrip('/')
+        if not base_path.endswith('/v1'):
+            return Response({'error': 'The LM Studio base URL must end in /v1.'}, status=400)
+        url = urlunsplit((parsed.scheme, parsed.netloc, base_path[:-3] + '/api/v1/models/load', '', ''))
+        headers = {'Authorization': f'Bearer {config.api_key}'} if config.api_key else {}
+        try:
+            response = requests.post(url, headers=headers, json={
+                'model': config.model, 'context_length': context, 'echo_load_config': True,
+            }, timeout=120, allow_redirects=False)
+            if not response.ok:
+                return Response({'error': f'LM Studio model load failed (HTTP {response.status_code}). Check LM Studio logs.'}, status=502)
+            result = response.json()
+        except (requests.RequestException, ValueError):
+            return Response({'error': 'Unable to load the model through the LM Studio API. Check the server and its logs.'}, status=502)
+        return Response({'status': result.get('status'), 'instance_id': result.get('instance_id'),
+                         'requested_context': context, 'applied_context': (result.get('load_config') or {}).get('context_length')})
 
     @action(detail=True, methods=['post'], url_path='fetch-metadata')
     def fetch_metadata(self, request, pk=None):

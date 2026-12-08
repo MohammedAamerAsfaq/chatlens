@@ -27,6 +27,8 @@ const lookup      = ref(null)      // result of Verify for form.model
 const lookingUp   = ref(false)
 const lookupError = ref('')
 const saveRates   = ref(true)
+const loadingContext = ref(false)
+const contextMessage = ref('')
 
 const form = ref(emptyForm())
 
@@ -43,6 +45,10 @@ function emptyForm() {
     rate_limit_tpm: '',
     request_timeout_seconds: 180,
     max_concurrency: 1,
+    generation_temperature: '',
+    generation_max_tokens: '',
+    generation_thinking: '',
+    desired_context_length: '',
     _originalModel: '',
     _existingExtraConfig: {},
   }
@@ -105,6 +111,10 @@ async function load() {
         rate_limit_tpm: extra.rate_limit_tpm ?? '',
         request_timeout_seconds: extra.request_timeout_seconds ?? 180,
         max_concurrency: extra.max_concurrency ?? 1,
+        generation_temperature: extra.generation_temperature ?? '',
+        generation_max_tokens: extra.generation_max_tokens ?? '',
+        generation_thinking: extra.generation_thinking == null ? '' : String(extra.generation_thinking),
+        desired_context_length: extra.desired_context_length ?? '',
         _originalModel: p.model,
         _existingExtraConfig: extra,
       }
@@ -229,7 +239,7 @@ async function save() {
   saving.value    = true
   saveError.value = ''
   try {
-    const { _originalModel, _existingExtraConfig, rate_limit_rpm, rate_limit_tpm, request_timeout_seconds, max_concurrency, ...payload } = form.value
+    const { _originalModel, _existingExtraConfig, rate_limit_rpm, rate_limit_tpm, request_timeout_seconds, max_concurrency, generation_temperature, generation_max_tokens, generation_thinking, desired_context_length, ...payload } = form.value
     // Merge into whatever this config's extra_config already held (e.g. agent pricing) —
     // extra_config is a single JSON blob server-side, a plain assignment would otherwise
     // silently wipe out unrelated settings already stored there.
@@ -240,6 +250,10 @@ async function save() {
       ...(payload.capability !== 'embedding' ? {
         request_timeout_seconds: Number(request_timeout_seconds),
         max_concurrency: Number(max_concurrency),
+        generation_temperature: generation_temperature === '' ? null : Number(generation_temperature),
+        generation_max_tokens: generation_max_tokens === '' ? null : Number(generation_max_tokens),
+        generation_thinking: payload.provider === 'lm_studio' && generation_thinking !== '' ? generation_thinking === 'true' : null,
+        desired_context_length: payload.provider === 'lm_studio' && desired_context_length !== '' ? Number(desired_context_length) : null,
       } : {}),
     }
     const checked = lookup.value?.verified && lookup.value.model === payload.model ? lookup.value : null
@@ -271,6 +285,19 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+async function loadContext() {
+  loadingContext.value = true
+  contextMessage.value = ''
+  try {
+    const { data } = await aiProvidersApi.loadContext(editId.value)
+    contextMessage.value = data.applied_context != null
+      ? `LM Studio reported context ${data.applied_context} for instance ${data.instance_id || '(unnamed)'}. Verify the active instance in LM Studio.`
+      : 'LM Studio accepted the load request but did not report the applied context. Verify it in LM Studio.'
+  } catch (e) {
+    contextMessage.value = e.response?.data?.error || 'Model load failed; check LM Studio.'
+  } finally { loadingContext.value = false }
 }
 </script>
 
@@ -425,6 +452,21 @@ async function save() {
           <input v-model="form.base_url" type="url" :required="baseUrlRequired"
             class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             :placeholder="form.provider === 'lm_studio' ? 'http://localhost:1234/v1' : 'https://api.example.com/v1'" />
+        </div>
+
+        <div v-if="form.capability !== 'embedding'" class="border border-gray-200 rounded-lg p-3 space-y-3">
+          <div class="text-sm font-medium text-gray-700">Generation settings</div>
+          <p class="text-xs text-gray-500">Leave blank to use the caller or server default. Settings are sent to the provider; unsupported parameters may be rejected or ignored.</p>
+          <div class="grid grid-cols-2 gap-4">
+            <div><label for="generation-temperature" class="block text-xs font-medium text-gray-600 mb-1">Temperature (0–2)</label><input id="generation-temperature" v-model="form.generation_temperature" type="number" min="0" max="2" step="0.01" placeholder="Caller default" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" /><small class="text-gray-500">Overrides the temperature requested by trading and other callers.</small></div>
+            <div><label for="generation-max-tokens" class="block text-xs font-medium text-gray-600 mb-1">Maximum output tokens</label><input id="generation-max-tokens" v-model="form.generation_max_tokens" type="number" min="1" max="131072" step="1" placeholder="Caller / server default" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" /><small class="text-gray-500">Caps each response; a low value may truncate JSON or long product lists.</small></div>
+          </div>
+          <template v-if="form.provider === 'lm_studio'">
+            <div><label for="generation-thinking" class="block text-xs font-medium text-gray-600 mb-1">Thinking (chat template)</label><select id="generation-thinking" v-model="form.generation_thinking" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"><option value="">Server default</option><option value="true">Enabled</option><option value="false">Disabled</option></select><small class="text-gray-500">Requests the template's enable_thinking option. Some models or servers ignore or do not support it; verify the output.</small></div>
+            <div><label for="desired-context-length" class="block text-xs font-medium text-gray-600 mb-1">LM Studio context length (tokens)</label><input id="desired-context-length" v-model="form.desired_context_length" type="number" min="1" max="2097152" step="1" placeholder="Not set" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" /><small class="text-gray-500">Save first, then use Load saved context when editing. Saving alone does not change the loaded model. Longer context uses more memory; an already loaded model may need unloading in LM Studio.</small></div>
+            <button v-if="isEdit" type="button" :disabled="loadingContext || !form._existingExtraConfig.desired_context_length" @click="loadContext" class="border border-gray-300 rounded px-3 py-2 text-sm">{{ loadingContext ? 'Loading...' : 'Load saved context in LM Studio' }}</button>
+            <p v-if="contextMessage" role="status" class="text-xs text-gray-600">{{ contextMessage }}</p>
+          </template>
         </div>
 
         <div v-if="form.capability !== 'embedding'" class="border border-gray-200 rounded-lg p-3">

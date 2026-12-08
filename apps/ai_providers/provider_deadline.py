@@ -22,10 +22,11 @@ def _run_provider_call(connection, config_id, messages, kwargs):
 
         from .manager import build_provider
         from .models import AIProviderConfig
+        from .generation_settings import apply_generation_settings
 
         close_old_connections()
         config = AIProviderConfig.objects.get(pk=config_id)
-        response = build_provider(config).chat(messages, **kwargs)
+        response = build_provider(config).chat(messages, **apply_generation_settings(config, kwargs))
         connection.send(('ok', response))
     except Exception as exc:
         connection.send(('error', str(exc), traceback.format_exc()))

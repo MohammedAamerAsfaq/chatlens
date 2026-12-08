@@ -87,6 +87,16 @@ class AIProviderConfigSerializer(serializers.ModelSerializer):
             setting = value.get(key)
             if setting is not None and (type(setting) is not int or not 1 <= setting <= maximum):
                 raise serializers.ValidationError({key: f'Enter an integer between 1 and {maximum}.'})
+        for key, maximum in (('generation_max_tokens', 131072), ('desired_context_length', 2097152)):
+            setting = value.get(key)
+            if setting is not None and (type(setting) is not int or not 1 <= setting <= maximum):
+                raise serializers.ValidationError({key: f'Enter an integer between 1 and {maximum}.'})
+        temperature = value.get('generation_temperature')
+        if temperature is not None and (type(temperature) not in (int, float) or not 0 <= temperature <= 2):
+            raise serializers.ValidationError({'generation_temperature': 'Enter a number between 0 and 2.'})
+        thinking = value.get('generation_thinking')
+        if thinking is not None and type(thinking) is not bool:
+            raise serializers.ValidationError({'generation_thinking': 'Choose enabled, disabled, or server default.'})
         return value
 
     def validate(self, attrs):
