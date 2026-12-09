@@ -83,6 +83,33 @@ def _sendable_campaign_group(user, company, group_id):
     return group
 
 
+_CAMPAIGN_COPY_FIELDS = (
+    'company_id', 'audience_type', 'message_mode', 'direct_message', 'image_asset_id',
+    'header_template', 'product_line_template', 'footer_template', 'currency_settings',
+)
+
+
+def _duplicate_campaign(source, user, *, extra_fields, product_model, parent_field, product_fields, status):
+    """Copies a buying/selling campaign (direct or group): message, image, templates,
+    currency display and products. Recipients (suppliers, customers, groups) are
+    deliberately left empty so the copy starts with no sent/clicked history; add them
+    fresh on the copy."""
+    model = type(source)
+    fields = {name: getattr(source, name) for name in (*_CAMPAIGN_COPY_FIELDS, *extra_fields)}
+    if hasattr(source, 'account_id'):
+        fields['account_id'] = source.account_id
+    with transaction.atomic():
+        copy = model.objects.create(
+            **fields, name=f'{source.name} (Copy)'[:255], status=status, created_by=user,
+        )
+        product_model.objects.bulk_create([
+            product_model(**{parent_field: copy, 'product_id': row.product_id},
+                          **{name: getattr(row, name) for name in product_fields})
+            for row in source.products.all()
+        ])
+    return copy
+
+
 def _campaign_currency_settings(value, previous):
     """A campaign's own currency display, or None to use the company's."""
     if value is None:
@@ -3201,7 +3228,7 @@ class BuyingInquiryViewSet(viewsets.ModelViewSet):
     def permission_code_for(self, request):
         if request.method in permissions.SAFE_METHODS:
             return 'campaigns.campaigns.view'
-        if request.method == 'POST' and self.action == 'create':
+        if request.method == 'POST' and self.action in {'create', 'duplicate'}:
             return 'campaigns.campaigns.create'
         if self.action == 'destroy':
             return 'campaigns.campaigns.delete'
@@ -3434,38 +3461,15 @@ class BuyingInquiryViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='duplicate')
     def duplicate(self, request, pk=None):
-        """Copies name/status/templates/products onto a new inquiry. Suppliers are
-        deliberately left empty — re-run the Select All Sellers options fresh rather
-        than carry over stale sent_count/notification state from the original."""
         source = self.get_object()
-        with transaction.atomic():
-            copy = BuyingInquiry.objects.create(
-                company=source.company,
-                account=source.account,
-                name=f'{source.name} (Copy)',
-                audience_type=source.audience_type,
-                message_mode=source.message_mode,
-                direct_message=source.direct_message,
-                status=BuyingInquiryStatus.OPEN,
-                header_template=source.header_template,
-                product_line_template=source.product_line_template,
-                footer_template=source.footer_template,
-                currency_settings=source.currency_settings,
-                created_by=request.user,
-            )
-            BuyingInquiryProduct.objects.bulk_create([
-                BuyingInquiryProduct(
-                    inquiry=copy,
-                    product_id=row.product_id,
-                    quantity=row.quantity,
-                    target_price=row.target_price,
-                    currency=row.currency,
-                )
-                for row in source.products.all()
-            ])
-
-        copy = self.get_queryset().get(pk=copy.pk)
-        return Response(self.get_serializer(copy).data, status=status.HTTP_201_CREATED)
+        copy = _duplicate_campaign(
+            source, request.user,
+            extra_fields=('product_name', 'quantity', 'notes'),
+            product_model=BuyingInquiryProduct, parent_field='inquiry',
+            product_fields=('quantity', 'target_price', 'currency'),
+            status=BuyingInquiryStatus.OPEN,
+        )
+        return Response(self.get_serializer(self.get_queryset().get(pk=copy.pk)).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'], url_path='auto-add-suppliers')
     def auto_add_suppliers(self, request, pk=None):
@@ -3839,7 +3843,7 @@ class SellingOfferViewSet(viewsets.ModelViewSet):
     def permission_code_for(self, request):
         if request.method in permissions.SAFE_METHODS:
             return 'campaigns.campaigns.view'
-        if request.method == 'POST' and self.action in {'create', 'create_full_price_list'}:
+        if request.method == 'POST' and self.action in {'create', 'create_full_price_list', 'duplicate'}:
             return 'campaigns.campaigns.create'
         if self.action == 'destroy':
             return 'campaigns.campaigns.delete'
@@ -4136,6 +4140,18 @@ class SellingOfferViewSet(viewsets.ModelViewSet):
                 update_fields.append('closed_at')
         offer.save(update_fields=sorted(set(update_fields)))
         return Response(self.get_serializer(self.get_queryset().get(pk=offer.pk)).data)
+
+    @action(detail=True, methods=['post'], url_path='duplicate')
+    def duplicate(self, request, pk=None):
+        source = self.get_object()
+        copy = _duplicate_campaign(
+            source, request.user,
+            extra_fields=('send_flag', 'flag_position', 'send_color', 'color_position'),
+            product_model=SellingOfferProduct, parent_field='offer',
+            product_fields=('quantity', 'price', 'currency'),
+            status=SellingOfferStatus.OPEN,
+        )
+        return Response(self.get_serializer(self.get_queryset().get(pk=copy.pk)).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'], url_path='add-product')
     def add_product(self, request, pk=None):

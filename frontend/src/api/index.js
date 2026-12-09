@@ -557,6 +557,7 @@ export const tradingApi = {
   createFullPriceListSellingOffer: (data) => http.post('/selling-offers/create-full-price-list/', data),
   updateSellingOffer:      (id, data) => http.patch(`/selling-offers/${id}/`, data),
   closeSellingOffer:       (id)     => http.post(`/selling-offers/${id}/close/`),
+  duplicateSellingOffer:   (id)     => http.post(`/selling-offers/${id}/duplicate/`),
   addSellingOfferProduct:  (id, product_id) => http.post(`/selling-offers/${id}/add-product/`, { product_id }),
   removeSellingOfferProduct: (id, product_id) => http.post(`/selling-offers/${id}/remove-product/`, { product_id }),
   autoAddSellingOfferCustomers: (id, product_id) => http.post(`/selling-offers/${id}/auto-add-customers/`, { product_id }),

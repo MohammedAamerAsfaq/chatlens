@@ -69,6 +69,7 @@ function apiFor(action) {
     removeGroup: tradingApi.removeBuyingInquiryGroup,
     markChatLensClick: tradingApi.markBuyingInquiryGroupChatLensClick,
     update: tradingApi.updateBuyingInquiry,
+    duplicate: tradingApi.duplicateBuyingInquiry,
     addProduct: tradingApi.addBuyingInquiryProduct,
     removeProduct: tradingApi.removeBuyingInquiryProduct,
   }
@@ -82,6 +83,7 @@ function apiFor(action) {
     removeGroup: tradingApi.removeSellingOfferGroup,
     markChatLensClick: tradingApi.markSellingOfferGroupChatLensClick,
     update: tradingApi.updateSellingOffer,
+    duplicate: tradingApi.duplicateSellingOffer,
     addProduct: tradingApi.addSellingOfferProduct,
     removeProduct: tradingApi.removeSellingOfferProduct,
   }
@@ -442,6 +444,18 @@ async function sendGroup(campaign, recipient) {
   } finally { busy.value = '' }
 }
 
+async function duplicateCampaign(campaign) {
+  busy.value = `duplicate-${campaign.id}`
+  error.value = ''
+  try {
+    const { data } = await apiFor('duplicate')(campaign.id)
+    campaigns.value = [data, ...campaigns.value]
+    await toggle(data)
+  } catch (exc) {
+    error.value = exc.response?.data?.detail || 'Unable to duplicate campaign.'
+  } finally { busy.value = '' }
+}
+
 async function toggle(campaign) {
   const next = new Set(expanded.value)
   const opening = !next.has(campaign.id)
@@ -492,7 +506,7 @@ onMounted(async () => {
       <article v-for="campaign in campaigns" :key="campaign.id" class="campaign">
         <button class="summary" @click="toggle(campaign)"><span><strong>{{ campaign.name }}</strong><small>{{ campaign.message_mode === 'direct' ? `Direct message${campaign.products.length ? ` + ${campaign.products.length} products` : ''}` : `${campaign.products.length} products` }} · {{ campaign.groups.length }} groups</small></span><b>{{ expanded.has(campaign.id) ? '−' : '+' }}</b></button>
         <div v-if="expanded.has(campaign.id)" class="details">
-          <div class="edit-toolbar"><button v-if="editingId !== campaign.id" @click="startEdit(campaign)">Edit {{ isBuying ? 'Inquiry' : 'Offer' }}</button><template v-else><button class="primary" :disabled="busy === `save-${campaign.id}`" @click="saveEdit(campaign)">{{ busy === `save-${campaign.id}` ? 'Saving...' : 'Save Changes' }}</button><button @click="cancelEdit">Cancel</button></template></div>
+          <div class="edit-toolbar"><template v-if="editingId !== campaign.id"><button @click="startEdit(campaign)">Edit {{ isBuying ? 'Inquiry' : 'Offer' }}</button><button :disabled="busy === `duplicate-${campaign.id}`" @click="duplicateCampaign(campaign)">{{ busy === `duplicate-${campaign.id}` ? 'Duplicating...' : 'Duplicate' }}</button></template><template v-else><button class="primary" :disabled="busy === `save-${campaign.id}`" @click="saveEdit(campaign)">{{ busy === `save-${campaign.id}` ? 'Saving...' : 'Save Changes' }}</button><button @click="cancelEdit">Cancel</button></template></div>
           <div v-if="editingId === campaign.id" class="edit-panel">
             <label>Name<input v-model="editDraft.name" /></label>
             <CampaignModeSelector v-model="editDraft.messageMode" formatted-description="Use products and templates." direct-description="Use one campaign message." />

@@ -216,7 +216,12 @@
 
           <div v-if="expandedOffers.has(offer.id)" class="offer-detail">
             <div class="edit-toolbar">
-              <button v-if="editingOfferId !== offer.id" class="ghost-btn" @click="startEditOffer(offer)">Edit Inquiry</button>
+              <template v-if="editingOfferId !== offer.id">
+                <button class="ghost-btn" @click="startEditOffer(offer)">Edit Inquiry</button>
+                <button class="ghost-btn" :disabled="busyAction === `duplicate-${offer.id}`" @click="duplicateOffer(offer)">
+                  {{ busyAction === `duplicate-${offer.id}` ? 'Duplicating...' : 'Duplicate' }}
+                </button>
+              </template>
               <template v-else>
                 <button class="primary-btn" :disabled="busyAction === `save-${offer.id}` || (editDraft.message_mode === 'direct' && !editDraft.direct_message.trim())" @click="saveEditOffer(offer)">
                   {{ busyAction === `save-${offer.id}` ? 'Saving...' : 'Save Changes' }}
@@ -1033,6 +1038,21 @@ async function setContactChatState(customer, event) {
   } catch (exc) {
     event.target.checked = !isExisting
     error.value = apiError(exc, 'Could not update the contact chat state.')
+  } finally {
+    busyAction.value = ''
+  }
+}
+
+async function duplicateOffer(offer) {
+  busyAction.value = `duplicate-${offer.id}`
+  error.value = ''
+  try {
+    const { data } = await tradingApi.duplicateSellingOffer(offer.id)
+    offers.value.unshift(data)
+    offerTotal.value += 1
+    expandedOffers.add(data.id)
+  } catch (exc) {
+    error.value = apiError(exc, 'Duplicate inquiry failed.')
   } finally {
     busyAction.value = ''
   }
