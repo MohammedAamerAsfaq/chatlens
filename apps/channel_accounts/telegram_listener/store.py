@@ -12,7 +12,7 @@ from django.db.models import F, Max
 from django.utils import timezone
 
 from apps.channel_accounts.models import (
-    ChannelAccountStatus, TelegramAccount, TelegramChat, TelegramMessage, TelegramSyncState,
+    ChannelAccountStatus, TelegramAccount, TelegramChat, TelegramMessage, SyncState,
 )
 from apps.tenancy.services import secret_box
 
@@ -105,14 +105,14 @@ def set_sync_state(account_id, state, error=''):
 
 
 def set_listener_error(account_id, error):
-    set_sync_state(account_id, TelegramSyncState.ERROR, error)
+    set_sync_state(account_id, SyncState.ERROR, error)
 
 
 def mark_session_ended(account_id, detail):
     """The login was revoked or logged out elsewhere: the account needs reconnecting."""
     TelegramAccount.objects.filter(pk=account_id).update(
         status=ChannelAccountStatus.ERROR, last_error=detail,
-        sync_state=TelegramSyncState.ERROR, listener_error=detail, listener_heartbeat_at=timezone.now(),
+        sync_state=SyncState.ERROR, listener_error=detail, listener_heartbeat_at=timezone.now(),
     )
 
 

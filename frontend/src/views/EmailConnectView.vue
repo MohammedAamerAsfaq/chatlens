@@ -88,7 +88,7 @@ async function connectImap() {
       imap_host: form.imap_host.trim(), smtp_host: form.smtp_host.trim(),
       imap_port: Number(form.imap_port), smtp_port: Number(form.smtp_port),
     })
-    router.push({ name: 'inbox-email', query: { connected: 'imap' } })
+    router.push({ name: 'inbox-email-accounts', query: { connected: 'imap' } })
   } catch (exc) {
     fail(exc, 'The mailbox could not be connected.')
   } finally {
@@ -96,7 +96,7 @@ async function connectImap() {
   }
 }
 
-function back() { router.push({ name: 'inbox-email' }) }
+function back() { router.push({ name: 'inbox-email-accounts' }) }
 onMounted(load)
 </script>
 

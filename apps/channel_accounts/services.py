@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.channel_accounts.connectors import email as email_connector
+from apps.channel_accounts.connectors import graph_mail
 from apps.channel_accounts.connectors import telegram as telegram_connector
 from apps.channel_accounts.connectors.errors import ConnectorError
 from apps.channel_accounts.models import ChannelAccountStatus, EmailAccount, TelegramAccount
@@ -207,6 +208,8 @@ def connect_oauth_mailbox(*, company, user, provider, name, code, redirect_uri):
     tokens = provider.exchange_code(code, redirect_uri)
     identity = provider.identity(tokens.access_token)
     existing = _email_duplicate(company, identity.email_address)
+    if existing and existing.auth_type == provider.auth_type:
+        return _renew_oauth_mailbox(existing, tokens)
     if existing:
         raise DuplicateAccountError(f'{identity.email_address} is already connected as "{existing.communication_account.name}".', existing)
     with transaction.atomic():
@@ -220,8 +223,23 @@ def connect_oauth_mailbox(*, company, user, provider, name, code, redirect_uri):
             email_address=identity.email_address, display_name=identity.display_name,
             status=ChannelAccountStatus.CONNECTED, last_verified_at=timezone.now(),
             token_expires_at=tokens.expires_at, encrypted_secret=secret_box.encrypt(tokens.refresh_token),
-            created_by=user,
+            encrypted_access_token=secret_box.encrypt(tokens.access_token), created_by=user,
         )
+
+
+def _renew_oauth_mailbox(account, tokens):
+    """Signing in again to an already connected mailbox renews its tokens (e.g. after the
+    sign-in expired or was revoked) and keeps its synced mail."""
+    graph_mail.store_tokens(account, tokens)
+    account.status = ChannelAccountStatus.CONNECTED
+    account.last_error = ''
+    account.sync_error = ''
+    account.last_verified_at = timezone.now()
+    account.save(update_fields=[
+        'encrypted_secret', 'encrypted_access_token', 'token_expires_at', 'status', 'last_error',
+        'sync_error', 'last_verified_at', 'updated_at',
+    ])
+    return account
 
 
 # ── Shared ───────────────────────────────────────────────────────────────────
@@ -257,24 +275,37 @@ def test_account(account):
                 email_connector.MailServer(account.smtp_host, account.smtp_port, account.smtp_security),
                 account.username, secret_box.decrypt(account.encrypted_secret),
             )
+        elif account.auth_type == EmailAccount.AUTH_MICROSOFT:
+            # Same token path as the inbox sync (graph_mail stores rotated tokens itself).
+            graph_mail.GraphMailbox(account.pk).me()
         else:
             provider = email_connector.OAUTH_BY_AUTH_TYPE[account.auth_type]
             tokens = provider.refresh(secret_box.decrypt(account.encrypted_secret))
             provider.identity(tokens.access_token)
-            account.encrypted_secret = secret_box.encrypt(tokens.refresh_token)
-            account.token_expires_at = tokens.expires_at
+            graph_mail.store_tokens(account, tokens)
     except (ConnectorError, secret_box.SecretBoxError) as exc:
         detail = getattr(exc, 'detail', None) or str(exc)
         if getattr(exc, 'code', '') != 'wrong_step':
             account.status = ChannelAccountStatus.ERROR
             account.last_error = detail
-            account.save()
+            _save_checked(account)
         return False, detail
     account.status = ChannelAccountStatus.CONNECTED
     account.last_error = ''
     account.last_verified_at = timezone.now()
-    account.save()
+    _save_checked(account)
     return True, 'Connection is working.'
+
+
+def _save_checked(account):
+    """Save what a check changed without overwriting fields the background sync or listener
+    may have written meanwhile (delta links, sync state, rotated tokens)."""
+    fields = ['status', 'last_error', 'last_verified_at', 'updated_at']
+    if isinstance(account, TelegramAccount):
+        fields += ['telegram_id', 'username', 'display_name', 'phone_number']
+    elif account.auth_type == EmailAccount.AUTH_GMAIL:
+        fields += ['encrypted_secret', 'encrypted_access_token', 'token_expires_at']
+    account.save(update_fields=fields)
 
 
 def remove_account(account):

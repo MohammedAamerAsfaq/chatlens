@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from telethon import types
 
 from apps.channel_accounts.models import (
-    ChannelAccountStatus, TelegramAccount, TelegramChat, TelegramMessage, TelegramSyncState,
+    ChannelAccountStatus, TelegramAccount, TelegramChat, TelegramMessage, SyncState,
 )
 from apps.channel_accounts.telegram_listener import convert, store
 from apps.channel_accounts.telegram_listener.runner import AccountListener, Supervisor
@@ -142,7 +142,7 @@ class ListenerStoreTests(TelegramFixtures, TestCase):
 
         self.assertEqual([(row.id, row.session_string) for row in rows], [(self.account.pk, 'session-string')])
         broken.refresh_from_db()
-        self.assertEqual(broken.sync_state, TelegramSyncState.ERROR)
+        self.assertEqual(broken.sync_state, SyncState.ERROR)
         self.assertIn('Cannot read the stored Telegram login', broken.listener_error)
         self.assertNotIn(other.pk, [row.id for row in rows])
 
@@ -268,7 +268,7 @@ class ListenerRunTests(TelegramFixtures, TransactionTestCase):
         self.assertEqual(TelegramChat.objects.get(peer_id=42).unread_count, 2)
         self.account.refresh_from_db()
         self.assertIsNotNone(self.account.history_imported_at)
-        self.assertEqual((self.account.sync_state, self.account.listener_error), (TelegramSyncState.LIVE, ''))
+        self.assertEqual((self.account.sync_state, self.account.listener_error), (SyncState.LIVE, ''))
         self.assertEqual(len(client.handlers), 3)
 
     def test_restart_fills_only_the_gap_after_the_newest_stored_message(self):

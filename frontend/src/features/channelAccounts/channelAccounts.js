@@ -35,6 +35,28 @@ export function telegramSync(account) {
   return { tone, label: syncLabels[account.sync_state] || account.sync_state, detail: account.listener_error || '' }
 }
 
+const emailSyncLabels = { idle: 'Waiting for the first sync', importing: 'Importing the last 7 days', live: 'Live', error: 'Sync error' }
+export const EMAIL_SYNC_SERVICES = 'ChatLensTaskWorker and ChatLensTaskScheduler'
+
+export function formatSynced(value) {
+  return value ? `Last synced ${new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : ''
+}
+
+// Inbox sync of a mailbox, run every minute by the background task worker (Microsoft 365 only for now).
+export function emailSync(account) {
+  if (!account.sync_supported) {
+    return { tone: 'neutral', label: 'Not synced', detail: 'Inbox syncing is available for Microsoft 365 mailboxes; this provider comes later.' }
+  }
+  if (account.status !== 'connected' || !account.is_active) return null
+  if (account.sync_state === 'error') return { tone: 'danger', label: emailSyncLabels.error, detail: account.sync_error }
+  const neverSynced = !account.last_synced_at && Date.now() - new Date(account.created_at) > 5 * 60 * 1000
+  if ((account.last_synced_at && !account.sync_running) || neverSynced) {
+    return { tone: 'warning', label: 'Not syncing', detail: `Email sync is not running. Make sure ${EMAIL_SYNC_SERVICES} are running.` }
+  }
+  const tone = account.sync_state === 'live' ? 'success' : 'info'
+  return { tone, label: emailSyncLabels[account.sync_state] || account.sync_state, detail: formatSynced(account.last_synced_at) }
+}
+
 export function emailIdentity(account) {
   return account.email_address
 }

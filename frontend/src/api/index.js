@@ -634,6 +634,14 @@ export const telegramAccountsApi = {
   remove: (id) => http.delete(`/telegram-accounts/${id}/`, { timeout: 30000 }),
 }
 
+export const emailInboxApi = {
+  threads: (params = {}) => http.get('/email-inbox/threads/', { params }),
+  messages: (threadId, params = {}) => http.get(`/email-inbox/threads/${threadId}/messages/`, { params }),
+  markRead: (threadId) => http.post(`/email-inbox/threads/${threadId}/mark-read/`),
+  reply: (threadId, data) => http.post(`/email-inbox/threads/${threadId}/reply/`, data),
+  retry: (messageId) => http.post(`/email-inbox/messages/${messageId}/retry/`),
+}
+
 export const emailAccountsApi = {
   options: () => http.get('/email-accounts/options/'),
   list: () => http.get('/email-accounts/'),

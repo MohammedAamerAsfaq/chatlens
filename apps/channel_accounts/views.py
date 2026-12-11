@@ -292,7 +292,7 @@ def email_oauth_start_view(request):
 
 
 def _back_to_inbox(**params):
-    return HttpResponseRedirect('/inbox/email?' + urlencode(params))
+    return HttpResponseRedirect('/inbox/email/accounts?' + urlencode(params))
 
 
 @api_view(['GET'])

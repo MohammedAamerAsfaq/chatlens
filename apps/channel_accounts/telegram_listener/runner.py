@@ -20,7 +20,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from apps.channel_accounts.connectors import telegram as telegram_connector
-from apps.channel_accounts.models import TelegramSyncState
+from apps.channel_accounts.models import SyncState
 from apps.channel_accounts.telegram_listener import convert, store
 
 logger = logging.getLogger('chatlens.telegram_listener')
@@ -76,10 +76,10 @@ class AccountListener:
             self.client.add_event_handler(self.on_edited_message, events.MessageEdited())
             self.client.add_event_handler(self.on_deleted_messages, events.MessageDeleted())
             first = not self.account.history_imported
-            await db(store.set_sync_state)(self.id, TelegramSyncState.IMPORTING if first else TelegramSyncState.LIVE)
+            await db(store.set_sync_state)(self.id, SyncState.IMPORTING if first else SyncState.LIVE)
             await self.catch_up()
             await db(store.finish_history_import)(self.id)
-            await db(store.set_sync_state)(self.id, TelegramSyncState.LIVE)
+            await db(store.set_sync_state)(self.id, SyncState.LIVE)
             self.went_live = True
             logger.info('Telegram account %s is live', self.id)
             while self.client.is_connected():
@@ -115,7 +115,7 @@ class AccountListener:
                 except errors.FloodWaitError as exc:
                     note = f'Importing: Telegram asked to wait {exc.seconds} s before continuing.'
                     logger.warning('Account %s: %s', self.id, note)
-                    await db(store.set_sync_state)(self.id, TelegramSyncState.IMPORTING, note)
+                    await db(store.set_sync_state)(self.id, SyncState.IMPORTING, note)
                     await asyncio.sleep(exc.seconds + 1)
             await db(store.upsert_chat)(self.id, info, unread_count=dialog.unread_count)
         logger.info('Telegram account %s caught up: %s messages stored', self.id, imported)
@@ -151,7 +151,7 @@ class AccountListener:
         except Exception:  # noqa: BLE001 - one bad update must not stop the listener; it is logged loudly
             logger.exception('Account %s: could not store Telegram message %s', self.id, getattr(event.message, 'id', '?'))
             await db(store.set_sync_state)(
-                self.id, TelegramSyncState.LIVE,
+                self.id, SyncState.LIVE,
                 f'A message could not be saved at {timezone.now():%Y-%m-%d %H:%M} UTC; see telegram-listener log.',
             )
 

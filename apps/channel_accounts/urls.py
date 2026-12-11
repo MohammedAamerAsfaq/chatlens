@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.channel_accounts import inbox_views, views
+from apps.channel_accounts import email_inbox_views, inbox_views, views
 
 urlpatterns = [
     path('telegram-accounts/', views.telegram_accounts_view, name='telegram-accounts'),
@@ -21,4 +21,9 @@ urlpatterns = [
     path('email-accounts/oauth/<str:provider_key>/callback/', views.email_oauth_callback_view, name='email-account-oauth-callback'),
     path('email-accounts/<int:pk>/', views.email_account_detail_view, name='email-account-detail'),
     path('email-accounts/<int:pk>/test/', views.email_test_view, name='email-account-test'),
+    path('email-inbox/threads/', email_inbox_views.threads_view, name='email-inbox-threads'),
+    path('email-inbox/threads/<int:pk>/messages/', email_inbox_views.thread_messages_view, name='email-inbox-messages'),
+    path('email-inbox/threads/<int:pk>/mark-read/', email_inbox_views.thread_mark_read_view, name='email-inbox-mark-read'),
+    path('email-inbox/threads/<int:pk>/reply/', email_inbox_views.thread_reply_view, name='email-inbox-reply'),
+    path('email-inbox/messages/<int:pk>/retry/', email_inbox_views.message_retry_view, name='email-inbox-retry'),
 ]

@@ -9,6 +9,7 @@ import TelegramAccountsView from '../views/TelegramAccountsView.vue'
 import TelegramConnectView  from '../views/TelegramConnectView.vue'
 import TelegramInboxView    from '../views/TelegramInboxView.vue'
 import EmailAccountsView    from '../views/EmailAccountsView.vue'
+import EmailInboxView       from '../views/EmailInboxView.vue'
 import EmailConnectView     from '../views/EmailConnectView.vue'
 import ActivityView         from '../views/ActivityView.vue'
 import StorageView          from '../views/StorageView.vue'
@@ -92,7 +93,8 @@ const router = createRouter({
     { path: '/inbox/telegram/accounts', name: 'inbox-telegram-accounts', component: TelegramAccountsView, meta: { title: 'Telegram Accounts', permission: 'conversations.accounts.view', navRoute: 'inbox-telegram' } },
     { path: '/inbox/telegram/connect', name: 'inbox-telegram-connect', component: TelegramConnectView, meta: { title: 'Connect Telegram', permission: 'conversations.accounts.manage', navRoute: 'inbox-telegram' } },
     { path: '/inbox/telegram/connect/:id(\d+)', name: 'inbox-telegram-resume', component: TelegramConnectView, meta: { title: 'Connect Telegram', permission: 'conversations.accounts.manage', navRoute: 'inbox-telegram' } },
-    { path: '/inbox/email', name: 'inbox-email', component: EmailAccountsView, meta: { title: 'Email', permission: 'conversations.accounts.view' } },
+    { path: '/inbox/email', name: 'inbox-email', component: EmailInboxView, meta: { title: 'Email Inbox', permission: 'conversations.chats.view' } },
+    { path: '/inbox/email/accounts', name: 'inbox-email-accounts', component: EmailAccountsView, meta: { title: 'Email Accounts', permission: 'conversations.accounts.view', navRoute: 'inbox-email' } },
     { path: '/inbox/email/connect', name: 'inbox-email-connect', component: EmailConnectView, meta: { title: 'Connect Email', permission: 'conversations.accounts.manage', navRoute: 'inbox-email' } },
     { path: '/activity', name: 'activity', component: ActivityView, meta: { title: 'Activity' } },
     { path: '/storage', name: 'storage', component: StorageView, meta: { title: 'Storage' } },

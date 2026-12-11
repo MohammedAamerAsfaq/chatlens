@@ -133,7 +133,7 @@ describe('Email accounts', () => {
       imap_host: 'outlook.office365.com', imap_port: 993, imap_security: 'ssl',
       smtp_host: 'smtp.office365.com', smtp_port: 587, smtp_security: 'starttls',
     }))
-    expect(router.push).toHaveBeenCalledWith({ name: 'inbox-email', query: { connected: 'imap' } })
+    expect(router.push).toHaveBeenCalledWith({ name: 'inbox-email-accounts', query: { connected: 'imap' } })
   })
 
   it('reports a sign-in that came back with an error', async () => {
@@ -145,5 +145,26 @@ describe('Email accounts', () => {
     expect(wrapper.find('.ui-notice').text()).toContain('access_denied')
     expect(router.replace).toHaveBeenCalledWith({ query: {} })
     expect(wrapper.text()).toContain('No mailboxes yet')
+  })
+
+  it('shows the inbox sync of each mailbox', async () => {
+    const base = { is_active: true, status: 'connected', last_verified_at: null, last_error: '', created_at: '2026-12-01T00:00:00Z', sync_error: '' }
+    api.email.list.mockResolvedValue({ data: [
+      { ...base, id: 1, name: 'Sales', auth_type: 'microsoft_oauth', email_address: 'sales@contoso.com', sync_supported: true, sync_state: 'live', sync_running: true, last_synced_at: new Date().toISOString() },
+      { ...base, id: 2, name: 'Support', auth_type: 'microsoft_oauth', email_address: 'support@contoso.com', sync_supported: true, sync_state: 'live', sync_running: false, last_synced_at: '2026-12-01T00:00:00Z' },
+      { ...base, id: 3, name: 'Old Gmail', auth_type: 'gmail_oauth', email_address: 'old@gmail.com', sync_supported: false, sync_state: 'idle', sync_running: false, last_synced_at: null },
+    ] })
+    const { default: View } = await import('@/views/EmailAccountsView.vue')
+    const wrapper = mount(View)
+    await flushPromises()
+    const cards = wrapper.findAll('.channel-account')
+    expect(cards[0].text()).toContain('Live')
+    expect(cards[0].text()).toContain('Last synced')
+    expect(cards[1].text()).toContain('Not syncing')
+    expect(cards[1].text()).toContain('ChatLensTaskWorker')
+    expect(cards[2].text()).toContain('Inbox syncing is available for Microsoft 365')
+    await button(wrapper, 'Open Email Inbox').trigger('click')
+    expect(router.push).toHaveBeenCalledWith({ name: 'inbox-email' })
+    wrapper.unmount()
   })
 })

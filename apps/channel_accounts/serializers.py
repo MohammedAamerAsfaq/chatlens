@@ -107,4 +107,15 @@ def email_payload(account):
         'smtp_port': account.smtp_port,
         'smtp_security': account.smtp_security,
         'username': account.username,
+        'sync_supported': account.sync_supported,
+        'sync_state': account.sync_state,
+        'sync_running': _email_sync_running(account),
+        'history_imported_at': account.history_imported_at,
+        'last_synced_at': account.last_synced_at,
+        'sync_error': account.sync_error,
     }
+
+
+def _email_sync_running(account):
+    from apps.channel_accounts.email_sync.sync import sync_is_running
+    return sync_is_running(account)

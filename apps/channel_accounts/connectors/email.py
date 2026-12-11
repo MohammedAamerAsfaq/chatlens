@@ -124,7 +124,9 @@ class OAuthProvider:
         payload = _json(response)
         if not response.ok or not payload or 'access_token' not in payload:
             reason = (payload or {}).get('error_description') or (payload or {}).get('error') or response.status_code
-            raise ConnectorError(f'{self.label} {step} failed: {reason}.', code='oauth_failed')
+            # invalid_grant: the refresh token expired or consent was revoked; only a new sign-in helps.
+            code = 'reauth_required' if (payload or {}).get('error') == 'invalid_grant' else 'oauth_failed'
+            raise ConnectorError(f'{self.label} {step} failed: {reason}.', code=code)
         return payload
 
     def _tokens(self, payload, previous_refresh=''):
