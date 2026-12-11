@@ -6,6 +6,7 @@ $ServiceNames = @(
     'ChatLensTaskWorker',
     'ChatLensRealEstateTaskWorker',
     'ChatLensWorker',
+    'ChatLensTelegramListener',
     'ChatLensTaskScheduler'
 )
 
