@@ -57,7 +57,7 @@ async function load() {
     if (!options.value.personal_login_configured) form.type = 'bot'
     if (accountResponse) {
       account.value = accountResponse.data
-      if (step.value === 'done') router.replace({ name: 'inbox-telegram' })
+      if (step.value === 'done') router.replace({ name: 'inbox-telegram-accounts' })
     }
   } catch (exc) {
     fail(exc, 'Unable to load the Telegram connection settings.')
@@ -80,7 +80,7 @@ async function submit(action, fallback) {
 const start = () => submit(async () => {
   if (form.type === 'bot') {
     await telegramAccountsApi.connectBot({ name: form.name.trim(), bot_token: form.bot_token.trim() })
-    router.push({ name: 'inbox-telegram' })
+    router.push({ name: 'inbox-telegram-accounts' })
     return
   }
   account.value = (await telegramAccountsApi.startLogin({ name: form.name.trim(), phone_number: form.phone_number.trim() })).data
@@ -90,7 +90,7 @@ const start = () => submit(async () => {
 const sendCode = () => submit(async () => {
   account.value = (await telegramAccountsApi.submitCode(account.value.id, form.code.trim())).data
   form.code = ''
-  if (step.value === 'done') router.push({ name: 'inbox-telegram' })
+  if (step.value === 'done') router.push({ name: 'inbox-telegram-accounts' })
 }, 'The code could not be checked.')
 
 const resend = () => submit(async () => {
@@ -101,10 +101,10 @@ const resend = () => submit(async () => {
 const sendPassword = () => submit(async () => {
   account.value = (await telegramAccountsApi.submitPassword(account.value.id, form.password)).data
   form.password = ''
-  if (step.value === 'done') router.push({ name: 'inbox-telegram' })
+  if (step.value === 'done') router.push({ name: 'inbox-telegram-accounts' })
 }, 'The password could not be checked.')
 
-function back() { router.push({ name: 'inbox-telegram' }) }
+function back() { router.push({ name: 'inbox-telegram-accounts' }) }
 onMounted(load)
 </script>
 

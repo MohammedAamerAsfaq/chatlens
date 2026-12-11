@@ -7,6 +7,7 @@ import SessionView          from '../views/SessionView.vue'
 import ConversationsView    from '../views/ConversationsView.vue'
 import TelegramAccountsView from '../views/TelegramAccountsView.vue'
 import TelegramConnectView  from '../views/TelegramConnectView.vue'
+import TelegramInboxView    from '../views/TelegramInboxView.vue'
 import EmailAccountsView    from '../views/EmailAccountsView.vue'
 import EmailConnectView     from '../views/EmailConnectView.vue'
 import ActivityView         from '../views/ActivityView.vue'
@@ -87,7 +88,8 @@ const router = createRouter({
     { path: '/login', name: 'login', component: LoginView, meta: { public: true, title: 'Login' } },
     { path: '/', name: 'sessions', component: SessionView, meta: { title: 'Sessions' } },
     { path: '/conversations', name: 'conversations', component: ConversationsView, meta: { title: 'WhatsApp Inbox' } },
-    { path: '/inbox/telegram', name: 'inbox-telegram', component: TelegramAccountsView, meta: { title: 'Telegram', permission: 'conversations.accounts.view' } },
+    { path: '/inbox/telegram', name: 'inbox-telegram', component: TelegramInboxView, meta: { title: 'Telegram Inbox', permission: 'conversations.chats.view' } },
+    { path: '/inbox/telegram/accounts', name: 'inbox-telegram-accounts', component: TelegramAccountsView, meta: { title: 'Telegram Accounts', permission: 'conversations.accounts.view', navRoute: 'inbox-telegram' } },
     { path: '/inbox/telegram/connect', name: 'inbox-telegram-connect', component: TelegramConnectView, meta: { title: 'Connect Telegram', permission: 'conversations.accounts.manage', navRoute: 'inbox-telegram' } },
     { path: '/inbox/telegram/connect/:id(\d+)', name: 'inbox-telegram-resume', component: TelegramConnectView, meta: { title: 'Connect Telegram', permission: 'conversations.accounts.manage', navRoute: 'inbox-telegram' } },
     { path: '/inbox/email', name: 'inbox-email', component: EmailAccountsView, meta: { title: 'Email', permission: 'conversations.accounts.view' } },

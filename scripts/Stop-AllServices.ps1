@@ -30,6 +30,7 @@ if (-not (Test-Path -LiteralPath $NssmPath -PathType Leaf)) {
 $ServicesInOrder = @(
     @{ Name = 'ChatLensTaskScheduler';        TimeoutSeconds = 60  },
     @{ Name = 'ChatLensWorker';               TimeoutSeconds = 60  },
+    @{ Name = 'ChatLensTelegramListener';     TimeoutSeconds = 60  },
     @{ Name = 'ChatLensRealEstateTaskWorker'; TimeoutSeconds = 360 },
     @{ Name = 'ChatLensTaskWorker';           TimeoutSeconds = 360 }
 )

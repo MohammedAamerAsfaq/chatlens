@@ -1,7 +1,8 @@
 const pageDescriptions = {
   sessions: 'Connect and manage WhatsApp communication accounts.',
   conversations: 'Read, search, and respond to WhatsApp conversations.',
-  'inbox-telegram': 'Connect Telegram accounts and bots to ChatLens.',
+  'inbox-telegram': 'Chats and groups of connected personal Telegram accounts.',
+  'inbox-telegram-accounts': 'Connect Telegram accounts and bots to ChatLens.',
   'inbox-email': 'Connect company mailboxes to ChatLens.',
   activity: 'Review session, ingestion, and system activity.',
   storage: 'Monitor stored media and manage retention.',

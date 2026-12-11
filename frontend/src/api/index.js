@@ -612,6 +612,14 @@ export const apiConsumerApi = {
   revoke: (id)   => http.post(`/apiconsumer/keys/${id}/revoke/`),
 }
 
+export const telegramInboxApi = {
+  chats: (params = {}) => http.get('/telegram-inbox/chats/', { params }),
+  messages: (chatId, params = {}) => http.get(`/telegram-inbox/chats/${chatId}/messages/`, { params }),
+  markRead: (chatId) => http.post(`/telegram-inbox/chats/${chatId}/mark-read/`),
+  send: (chatId, text) => http.post(`/telegram-inbox/chats/${chatId}/send/`, { text }),
+  retry: (messageId) => http.post(`/telegram-inbox/messages/${messageId}/retry/`),
+}
+
 export const telegramAccountsApi = {
   options: () => http.get('/telegram-accounts/options/'),
   list: () => http.get('/telegram-accounts/'),

@@ -73,7 +73,7 @@ describe('Telegram accounts', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(api.telegram.submitPassword).toHaveBeenCalledWith(9, 'cloud-pass')
-    expect(router.push).toHaveBeenCalledWith({ name: 'inbox-telegram' })
+    expect(router.push).toHaveBeenCalledWith({ name: 'inbox-telegram-accounts' })
   })
 
   it('shows a wrong code next to the code box', async () => {

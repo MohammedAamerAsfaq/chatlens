@@ -52,6 +52,7 @@ const pending = account => ['pending_code', 'pending_password'].includes(account
         </div>
         <span class="channel-account__identity">{{ props.identity(account) || '—' }}</span>
         <span class="channel-account__meta">{{ props.method(account) }} · {{ formatChecked(account.last_verified_at) }}</span>
+        <slot name="details" :account="account" />
         <p v-if="account.last_error" class="channel-account__error" role="alert">{{ account.last_error }}</p>
       </div>
       <div v-if="canManage" class="channel-account__actions">

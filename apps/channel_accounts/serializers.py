@@ -80,7 +80,17 @@ def telegram_payload(account):
         'username': account.username,
         'telegram_id': account.telegram_id,
         'phone_number': account.phone_number,
+        'sync_state': account.sync_state,
+        'history_imported_at': account.history_imported_at,
+        'listener_heartbeat_at': account.listener_heartbeat_at,
+        'listener_running': _listener_running(account),
+        'listener_error': account.listener_error,
     }
+
+
+def _listener_running(account):
+    from apps.channel_accounts.services import listener_is_running
+    return listener_is_running(account)
 
 
 def email_payload(account):

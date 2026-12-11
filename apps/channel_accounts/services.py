@@ -20,6 +20,15 @@ from apps.tenancy.services.account_binding import bind_communication_account
 logger = logging.getLogger(__name__)
 
 
+LISTENER_FRESH_SECONDS = 60
+
+
+def listener_is_running(account):
+    """True when the Telegram listener service reported in for this account recently."""
+    beat = getattr(account, 'listener_heartbeat_at', None)
+    return bool(beat and (timezone.now() - beat).total_seconds() < LISTENER_FRESH_SECONDS)
+
+
 class DuplicateAccountError(Exception):
     def __init__(self, detail, existing):
         self.detail = detail
@@ -228,6 +237,14 @@ def test_account(account):
         if isinstance(account, TelegramAccount):
             if account.status in (ChannelAccountStatus.PENDING_CODE, ChannelAccountStatus.PENDING_PASSWORD):
                 raise ConnectorError('Finish the Telegram login first.', code='wrong_step')
+            if account.connection_type == TelegramAccount.TYPE_USER and listener_is_running(account):
+                # The listener holds this login; a second connection on it could knock the
+                # listener's off (AUTH_KEY_DUPLICATED), so report what the listener sees.
+                account.last_verified_at = timezone.now()
+                account.save(update_fields=['last_verified_at', 'updated_at'])
+                if account.listener_error:
+                    return False, f'Connected, but the listener reports: {account.listener_error}'
+                return True, f'Connected; the listener is {account.get_sync_state_display().lower()}.'
             secret = secret_box.decrypt(account.encrypted_secret)
             identity = (
                 telegram_connector.verify_bot_token(secret) if account.connection_type == TelegramAccount.TYPE_BOT
