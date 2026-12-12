@@ -129,7 +129,10 @@ class GraphMailbox:
 
     def delta(self, folder, delta_link=None, since=None):
         """All changes in `folder` since `delta_link` (or, without one, every message received
-        since `since`). Returns (items, new_delta_link); removed items carry '@removed'."""
+        since `since`). Returns (items, new_delta_link); removed items carry '@removed'.
+
+        After the first round, Graph sends a changed message with only its id and the changed
+        fields (e.g. just isRead); see sync._complete_item."""
         if delta_link:
             url, params = delta_link, None
         else:
@@ -147,6 +150,15 @@ class GraphMailbox:
             if payload.get('@odata.deltaLink'):
                 return items, payload['@odata.deltaLink']
             raise GraphError('Microsoft Graph ended a sync page without a next or delta link.')
+
+    def message(self, message_id):
+        """The full message (same fields as the first sync), or None when it no longer exists."""
+        try:
+            return self._request('GET', f'{GRAPH}/me/messages/{message_id}', params={'$select': MESSAGE_FIELDS})
+        except GraphError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
 
     def attachments(self, message_id):
         payload = self._request(

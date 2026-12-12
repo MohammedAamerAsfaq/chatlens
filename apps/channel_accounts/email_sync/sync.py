@@ -49,6 +49,25 @@ def fail_stale_replies(account_id, now):
     )
 
 
+def _complete_item(account, item, mailbox):
+    """A delta item ready for store.upsert_message, or None when it was fully applied here.
+
+    Graph sends a message changed after the first round with only its id and the changed
+    fields. A read/unread change to a stored message is applied directly; any other partial
+    change (or one for a message ChatLens does not have) is replaced by the full message.
+    """
+    if '@removed' in item or 'receivedDateTime' in item:
+        return item
+    changed = {key for key in item if key != 'id' and not key.startswith('@odata.')}
+    if changed <= {'isRead'} and store.set_read_in_outlook(account, item['id'], item.get('isRead')):
+        return None
+    full = mailbox.message(item['id'])
+    if full is None:
+        # Gone between the change and now; the next delta reports the removal too.
+        return {'id': item['id'], '@removed': {'reason': 'deleted'}}
+    return full
+
+
 def sync_account(account_id, *, mailbox=None, now=None):
     """Sync one mailbox; on failure the reason is saved on the account and re-raised."""
     now = now or timezone.now()
@@ -68,6 +87,10 @@ def sync_account(account_id, *, mailbox=None, now=None):
                 since = (account.last_synced_at or now) - timedelta(days=1)
                 items, new_link = mailbox.delta(folder, None, max(since, now - timedelta(days=HISTORY_DAYS)))
             for item in items:
+                item = _complete_item(account, item, mailbox)
+                if item is None:
+                    counts['updated'] += 1
+                    continue
                 if '@removed' in item:
                     counts['removed'] += 1
                 message, created = store.upsert_message(account, folder, item, live=not first_import)

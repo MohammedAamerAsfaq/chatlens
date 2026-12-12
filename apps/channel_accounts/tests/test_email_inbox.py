@@ -63,12 +63,18 @@ class EmailFixtures:
 
 
 class FakeMailbox:
-    def __init__(self, folders=None, *, attachments=None, error=None):
+    def __init__(self, folders=None, *, attachments=None, error=None, messages=None):
         self.folders = folders or {}
         self.attachment_rows = attachments or []
         self.error = error
+        self.messages = messages or {}
         self.calls = []
+        self.fetched = []
         self.sent = []
+
+    def message(self, message_id):
+        self.fetched.append(message_id)
+        return self.messages.get(message_id)
 
     def delta(self, folder, link=None, since=None):
         self.calls.append((folder, link, since))
@@ -153,6 +159,30 @@ class EmailSyncTests(EmailFixtures, TestCase):
         sync.sync_account(self.account.pk, mailbox=mailbox, now=NOW)
         self.assertEqual(mailbox.calls[2][1], 'delta-inbox-1')
         self.assertEqual(EmailThread.objects.get().unread_count, 1)
+
+    def test_partial_changes_from_delta_are_applied_or_completed(self):
+        # After the first round Graph sends changed messages with only id + changed fields.
+        EmailAccount.objects.filter(pk=self.account.pk).update(history_imported_at=NOW, last_synced_at=NOW)
+        store.upsert_message(self.account, 'inbox', item('known'), live=True)
+        store.upsert_message(self.account, 'inbox', item('edited', subject='Old subject'), live=True)
+        partial = lambda mid, **fields: {'@odata.type': '#microsoft.graph.message', 'id': mid, **fields}
+        mailbox = FakeMailbox({'inbox': [
+            partial('known', isRead=True),
+            partial('unknown', isRead=True),
+            partial('edited', subject='New subject'),
+            partial('vanished', isRead=True),
+        ]}, messages={
+            'unknown': item('unknown', conversation='conv-2', is_read=True),
+            'edited': item('edited', subject='New subject'),
+        })
+        result = sync.sync_account(self.account.pk, mailbox=mailbox, now=NOW)
+
+        self.assertEqual(mailbox.fetched, ['unknown', 'edited', 'vanished'])  # 'known' needed no fetch
+        self.assertEqual((result['created'], result['updated'], result['removed']), (1, 2, 1))
+        self.assertTrue(EmailMessage.objects.get(provider_message_id='known').is_read_in_outlook)
+        self.assertEqual(EmailMessage.objects.get(provider_message_id='edited').subject, 'New subject')
+        self.assertTrue(EmailMessage.objects.filter(provider_message_id='unknown').exists())
+        self.assertEqual(EmailAccount.objects.get().sync_state, SyncState.LIVE)
 
     def test_expired_delta_link_restarts_the_folder(self):
         EmailAccount.objects.filter(pk=self.account.pk).update(
@@ -285,6 +315,16 @@ class GraphMailboxTests(EmailFixtures, TestCase):
         self.assertIn('outlook.body-content-type="text"', first.kwargs['headers']['Prefer'])
         self.assertEqual(first.kwargs['headers']['Authorization'], 'Bearer access-1')  # cached token, no refresh
         self.assertEqual(request.call_args_list[1].args[1], 'https://graph/next')
+
+    def test_fetching_one_message_selects_the_sync_fields_and_404_means_gone(self):
+        responses = [FakeResponse(payload={'id': 'm1', 'receivedDateTime': iso(1)}), FakeResponse(404, {'error': {'message': 'not found'}})]
+        with patch('apps.channel_accounts.connectors.graph_mail.requests.request', side_effect=responses) as request:
+            mailbox = graph_mail.GraphMailbox(self.account.pk)
+            self.assertEqual(mailbox.message('m1')['id'], 'm1')
+            self.assertIsNone(mailbox.message('m2'))
+        first = request.call_args_list[0]
+        self.assertTrue(first.args[1].endswith('/me/messages/m1'))
+        self.assertEqual(first.kwargs['params']['$select'], graph_mail.MESSAGE_FIELDS)
 
     def test_expired_token_is_refreshed_and_the_rotated_tokens_stored(self):
         EmailAccount.objects.filter(pk=self.account.pk).update(token_expires_at=timezone.now())

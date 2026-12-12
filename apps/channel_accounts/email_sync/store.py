@@ -120,6 +120,13 @@ def preview(text):
     return ' '.join((text or '').split())[:PREVIEW_LIMIT]
 
 
+def set_read_in_outlook(account, provider_message_id, is_read):
+    """Apply a read/unread change made in Outlook. Returns how many stored messages it matched."""
+    return EmailMessage.objects.filter(account=account, provider_message_id=provider_message_id).update(
+        is_read_in_outlook=bool(is_read),
+    )
+
+
 def mark_removed(account, provider_message_id):
     """Graph reports the message gone from a synced folder: moved elsewhere or deleted. Kept and
     marked, so the conversation still shows what was said."""
